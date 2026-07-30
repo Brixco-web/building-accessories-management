@@ -1,0 +1,84 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Category {
+  id          String      @id @default(uuid())
+  name        String      @unique
+  description String?
+  accessories Accessory[]
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+}
+
+model Supplier {
+  id            String    @id @default(uuid())
+  name          String
+  contactPerson String?
+  phone         String?
+  email         String?
+  address       String?
+  stockIns      StockIn[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model Accessory {
+  id           String         @id @default(uuid())
+  sku          String         @unique
+  name         String
+  description  String?
+  categoryId   String
+  category     Category       @relation(fields: [categoryId], references: [id])
+  unit         String         @default("pcs") // pcs, box, kg, meter
+  unitCost     Float          @default(0.0)
+  quantity     Int            @default(0)
+  minThreshold Int            @default(10) // Low stock alert threshold
+  location     String?        // e.g. Warehouse A - Shelf 3
+  stockInItems StockInItem[]
+  stockOuts    StockOut[]
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+}
+
+model StockIn {
+  id              String        @id @default(uuid())
+  referenceNumber String        @unique // Invoice or Delivery Note number
+  supplierId      String
+  supplier        Supplier      @relation(fields: [supplierId], references: [id])
+  receivedDate    DateTime      @default(now())
+  notes           String?
+  items           StockInItem[]
+  totalCost       Float         @default(0.0)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+model StockInItem {
+  id          String    @id @default(uuid())
+  stockInId   String
+  stockIn     StockIn   @relation(fields: [stockInId], references: [id], onDelete: Cascade)
+  accessoryId String
+  accessory   Accessory @relation(fields: [accessoryId], references: [id])
+  quantity    Int
+  unitCost    Float
+  totalCost   Float
+}
+
+model StockOut {
+  id           String    @id @default(uuid())
+  accessoryId  String
+  accessory    Accessory @relation(fields: [accessoryId], references: [id])
+  quantity     Int
+  destination  String?   // Project site name, customer, or department
+  notes        String?
+  dispatchedAt DateTime  @default(now())
+  createdAt    DateTime  @default(now())
+}
