@@ -1,5 +1,5 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
+// Prisma Schema for Apex Building Accessories Shop Management System
+// Currency: GH₵ (Ghanaian Cedi)
 
 generator client {
   provider = "prisma-client-js"
@@ -9,13 +9,65 @@ datasource db {
   provider = "postgresql"
 }
 
+enum Role {
+  OWNER
+  STAFF
+}
+
+enum ActionType {
+  STOCK_IN
+  STOCK_OUT
+  ITEM_CREATED
+  ITEM_EDITED
+  ITEM_DELETED
+  PRICE_CHANGED
+  SUPPLIER_CREATED
+  SUPPLIER_EDITED
+  SUPPLIER_DELETED
+  USER_LOGIN
+  USER_CREATED
+  USER_DELETED
+  STOCK_IN_DELETED
+  STOCK_OUT_DELETED
+}
+
+model User {
+  id           String        @id @default(uuid())
+  username     String        @unique
+  passwordHash String
+  fullName     String
+  email        String?
+  role         Role          @default(STAFF)
+  stockIns     StockIn[]
+  stockOuts    StockOut[]
+  activityLogs ActivityLog[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
 model Category {
-  id          String      @id @default(uuid())
-  name        String      @unique
+  id          String   @id @default(uuid())
+  name        String   @unique
   description String?
-  accessories Accessory[]
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  items       Item[]
+  createdAt   DateTime @default(now())
+}
+
+model Item {
+  id           String        @id @default(uuid())
+  name         String
+  categoryId   String
+  category     Category      @relation(fields: [categoryId], references: [id])
+  unit         String        @default("pcs")
+  costPrice    Float         @default(0.0)
+  sellingPrice Float         @default(0.0)
+  quantity     Int           @default(0)
+  minThreshold Int           @default(5)
+  location     String?
+  stockInItems StockInItem[]
+  stockOuts    StockOut[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
 }
 
 model Supplier {
@@ -30,55 +82,53 @@ model Supplier {
   updatedAt     DateTime  @updatedAt
 }
 
-model Accessory {
-  id           String         @id @default(uuid())
-  sku          String         @unique
-  name         String
-  description  String?
-  categoryId   String
-  category     Category       @relation(fields: [categoryId], references: [id])
-  unit         String         @default("pcs") // pcs, box, kg, meter
-  unitCost     Float          @default(0.0)
-  quantity     Int            @default(0)
-  minThreshold Int            @default(10) // Low stock alert threshold
-  location     String?        // e.g. Warehouse A - Shelf 3
-  stockInItems StockInItem[]
-  stockOuts    StockOut[]
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
-}
-
 model StockIn {
   id              String        @id @default(uuid())
-  referenceNumber String        @unique // Invoice or Delivery Note number
+  referenceNumber String        @unique
   supplierId      String
   supplier        Supplier      @relation(fields: [supplierId], references: [id])
   receivedDate    DateTime      @default(now())
   notes           String?
-  items           StockInItem[]
   totalCost       Float         @default(0.0)
+  createdByUserId String?
+  createdBy       User?         @relation(fields: [createdByUserId], references: [id])
+  items           StockInItem[]
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 }
 
 model StockInItem {
-  id          String    @id @default(uuid())
-  stockInId   String
-  stockIn     StockIn   @relation(fields: [stockInId], references: [id], onDelete: Cascade)
-  accessoryId String
-  accessory   Accessory @relation(fields: [accessoryId], references: [id])
-  quantity    Int
-  unitCost    Float
-  totalCost   Float
+  id        String  @id @default(uuid())
+  stockInId String
+  stockIn   StockIn @relation(fields: [stockInId], references: [id], onDelete: Cascade)
+  itemId    String
+  item      Item    @relation(fields: [itemId], references: [id])
+  quantity  Int
+  unitCost  Float
+  totalCost Float
 }
 
 model StockOut {
-  id           String    @id @default(uuid())
-  accessoryId  String
-  accessory    Accessory @relation(fields: [accessoryId], references: [id])
-  quantity     Int
-  destination  String?   // Project site name, customer, or department
-  notes        String?
-  dispatchedAt DateTime  @default(now())
-  createdAt    DateTime  @default(now())
+  id                String   @id @default(uuid())
+  itemId            String
+  item              Item     @relation(fields: [itemId], references: [id])
+  quantity          Int
+  sellingPrice      Float
+  totalAmount       Float
+  customerReference String?
+  notes             String?
+  createdByUserId   String?
+  createdBy         User?    @relation(fields: [createdByUserId], references: [id])
+  dispatchedAt      DateTime @default(now())
+  createdAt         DateTime @default(now())
+}
+
+model ActivityLog {
+  id             String     @id @default(uuid())
+  userId         String?
+  user           User?      @relation(fields: [userId], references: [id])
+  action         ActionType
+  details        String
+  quantityChange Int?
+  createdAt      DateTime   @default(now())
 }

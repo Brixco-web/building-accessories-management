@@ -1,92 +1,89 @@
-import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { prisma } from '@/lib/prisma';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
+import { NextResponse } from 'next/server';
 
 export async function GET() {
   try {
-    const stockIns = await prisma.stockIn.findMany({
+    const session = await getServerSession(authOptions);
+    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const records = await prisma.stockIn.findMany({
+      orderBy: { createdAt: 'desc' },
       include: {
         supplier: true,
         items: {
           include: {
-            accessory: true,
-          },
+            item: true
+          }
         },
-      },
-      orderBy: { receivedDate: "desc" },
+        createdBy: true
+      }
     });
-    return NextResponse.json(stockIns);
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json(records);
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }
 
-export async function POST(request: Request) {
+export async function POST(req: Request) {
   try {
-    const body = await request.json();
-    const { referenceNumber, supplierId, notes, items } = body;
+    const session = await getServerSession(authOptions);
+    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    if (!referenceNumber || !supplierId || !items || !Array.isArray(items) || items.length === 0) {
-      return NextResponse.json(
-        { error: "Reference number, supplier, and at least one item are required." },
-        { status: 400 }
-      );
-    }
+    const body = await req.json();
+    const { referenceNumber, supplierId, notes, items, receivedDate } = body;
 
-    // Process StockIn and update accessory inventory inside an ACID transaction
     const result = await prisma.$transaction(async (tx) => {
       let totalCost = 0;
+      let totalQty = 0;
+
+      for (const i of items) {
+        totalCost += Number(i.quantity) * Number(i.unitCost);
+        totalQty += Number(i.quantity);
+      }
 
       const stockIn = await tx.stockIn.create({
         data: {
           referenceNumber,
           supplierId,
           notes,
-          totalCost: 0,
+          totalCost,
+          receivedDate: receivedDate ? new Date(receivedDate) : undefined,
+          createdByUserId: (session.user as any).id,
+          items: {
+            create: items.map((i: any) => ({
+              itemId: i.itemId,
+              quantity: Number(i.quantity),
+              unitCost: Number(i.unitCost),
+              totalCost: Number(i.quantity) * Number(i.unitCost)
+            }))
+          }
         },
+        include: { supplier: true }
       });
 
-      for (const item of items) {
-        const qty = parseInt(item.quantity);
-        const cost = parseFloat(item.unitCost);
-        const itemTotal = qty * cost;
-        totalCost += itemTotal;
-
-        // Create line item
-        await tx.stockInItem.create({
-          data: {
-            stockInId: stockIn.id,
-            accessoryId: item.accessoryId,
-            quantity: qty,
-            unitCost: cost,
-            totalCost: itemTotal,
-          },
-        });
-
-        // Increment stock count in inventory
-        await tx.accessory.update({
-          where: { id: item.accessoryId },
-          data: {
-            quantity: { increment: qty },
-            unitCost: cost, // update to latest unit cost
-          },
+      for (const i of items) {
+        await tx.item.update({
+          where: { id: i.itemId },
+          data: { quantity: { increment: Number(i.quantity) } }
         });
       }
 
-      // Update total transaction cost
-      const updatedStockIn = await tx.stockIn.update({
-        where: { id: stockIn.id },
-        data: { totalCost },
-        include: {
-          supplier: true,
-          items: { include: { accessory: true } },
-        },
+      await tx.activityLog.create({
+        data: {
+          action: 'STOCK_IN',
+          details: `Received ${totalQty} items via Invoice ${referenceNumber} from ${stockIn.supplier.name}`,
+          quantityChange: totalQty,
+          userId: (session.user as any).id
+        }
       });
 
-      return updatedStockIn;
+      return stockIn;
     });
 
     return NextResponse.json(result, { status: 201 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }

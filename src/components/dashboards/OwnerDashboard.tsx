@@ -1,0 +1,226 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Package, TrendingUp, Truck, ShoppingCart, AlertTriangle } from "lucide-react";
+
+interface DashboardData {
+  totalItems: number;
+  totalStockValue: number;
+  totalSuppliers: number;
+  currentMonthStockIn: number;
+  previousMonthStockIn: number;
+  currentMonthSales: number;
+  previousMonthSales: number;
+  lowStockItems: { id: string; name: string; quantity: number; minThreshold: number }[];
+  recentStockIns: { id: string; referenceNumber: string; supplier: { name: string }; receivedDate: string; totalCost: number; items: any[] }[];
+}
+
+function GlowBar({ value, max, color }: { value: number; max: number; color: "green" | "amber" }) {
+  const pct = max > 0 ? Math.min((value / max) * 100, 100) : 0;
+  const colors = {
+    green: {
+      bar: "bg-emerald-500",
+      glow: "shadow-[0_0_10px_2px_rgba(16,185,129,0.5)]",
+      text: "text-emerald-600",
+      bg: "bg-emerald-50",
+    },
+    amber: {
+      bar: "bg-amber-500",
+      glow: "shadow-[0_0_10px_2px_rgba(245,158,11,0.5)]",
+      text: "text-amber-600",
+      bg: "bg-amber-50",
+    },
+  };
+  const c = colors[color];
+
+  return (
+    <div className="w-full bg-gray-100 rounded-full h-3 overflow-hidden relative">
+      <div
+        className={`h-full rounded-full transition-all duration-700 ease-out ${c.bar} ${c.glow}`}
+        style={{ width: `${pct}%` }}
+      />
+    </div>
+  );
+}
+
+function SkeletonCard() {
+  return <div className="bg-white rounded-2xl border border-gray-100 p-5 h-28 animate-pulse bg-gray-100" />;
+}
+
+const fmt = (n: number) =>
+  `GH₵ ${n.toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+const fmtDate = (d: string) => new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+
+export default function OwnerDashboard() {
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch("/api/dashboard")
+      .then((r) => r.json())
+      .then((d) => { setData(d); setLoading(false); })
+      .catch(() => setLoading(false));
+  }, []);
+
+  const now = new Date();
+  const monthName = now.toLocaleString("default", { month: "long" });
+  const year = now.getFullYear();
+
+  // Progress bar max: use last month as baseline, fallback to current
+  const stockInMax = Math.max(data?.previousMonthStockIn ?? 0, data?.currentMonthStockIn ?? 1);
+  const salesMax = Math.max(data?.previousMonthSales ?? 0, data?.currentMonthSales ?? 1);
+  const stockInPct = stockInMax > 0 ? Math.round(((data?.currentMonthStockIn ?? 0) / stockInMax) * 100) : 0;
+  const salesPct = salesMax > 0 ? Math.round(((data?.currentMonthSales ?? 0) / salesMax) * 100) : 0;
+
+  const metricCards = [
+    {
+      label: "Total Items in Shop",
+      value: loading ? "—" : `${data?.totalItems ?? 0} items`,
+      icon: Package,
+      color: "bg-slate-100 text-slate-700",
+    },
+    {
+      label: "Total Stock Value",
+      value: loading ? "—" : fmt(data?.totalStockValue ?? 0),
+      icon: TrendingUp,
+      color: "bg-emerald-50 text-emerald-700",
+    },
+    {
+      label: "Sales This Month",
+      value: loading ? "—" : fmt(data?.currentMonthSales ?? 0),
+      icon: ShoppingCart,
+      color: "bg-amber-50 text-amber-700",
+    },
+    {
+      label: "Active Suppliers",
+      value: loading ? "—" : `${data?.totalSuppliers ?? 0} suppliers`,
+      icon: Truck,
+      color: "bg-blue-50 text-blue-700",
+    },
+  ];
+
+  return (
+    <div>
+      <div className="mb-6">
+        <h2 className="text-xl font-serif font-bold text-slate-900">Owner Dashboard</h2>
+        <p className="text-sm text-slate-500">{monthName} {year} — Full shop overview</p>
+      </div>
+
+      {/* Top Section: Metric Cards + Monthly Activity */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 mb-6">
+        {/* Left: 4 Metric Cards in 2x2 grid */}
+        <div className="xl:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {loading
+            ? Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)
+            : metricCards.map(({ label, value, icon: Icon, color }) => (
+                <div key={label} className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm">
+                  <div className="flex items-start justify-between mb-3">
+                    <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">{label}</p>
+                    <div className={`p-2 rounded-xl ${color}`}>
+                      <Icon className="h-4 w-4" />
+                    </div>
+                  </div>
+                  <p className="text-xl font-bold text-slate-900 font-mono">{value}</p>
+                </div>
+              ))}
+        </div>
+
+        {/* Right: Glowing Monthly Activity Panel */}
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 flex flex-col">
+          <h3 className="text-xs font-bold text-slate-600 uppercase tracking-widest mb-4">
+            {monthName} {year} — Activity
+          </h3>
+
+          {/* Stock-In Bar */}
+          <div className="mb-5">
+            <div className="flex items-baseline justify-between mb-1.5">
+              <span className="text-xs font-semibold text-slate-700">Stock-In Received</span>
+              <span className="text-xs font-bold text-emerald-600 font-mono">
+                {loading ? "—" : fmt(data?.currentMonthStockIn ?? 0)}
+              </span>
+            </div>
+            <GlowBar value={data?.currentMonthStockIn ?? 0} max={stockInMax} color="green" />
+            <p className="text-xs text-slate-400 mt-1 text-right">{stockInPct}% vs last month</p>
+          </div>
+
+          {/* Sales Bar */}
+          <div className="mb-5">
+            <div className="flex items-baseline justify-between mb-1.5">
+              <span className="text-xs font-semibold text-slate-700">Sales / Dispatched</span>
+              <span className="text-xs font-bold text-amber-600 font-mono">
+                {loading ? "—" : fmt(data?.currentMonthSales ?? 0)}
+              </span>
+            </div>
+            <GlowBar value={data?.currentMonthSales ?? 0} max={salesMax} color="amber" />
+            <p className="text-xs text-slate-400 mt-1 text-right">{salesPct}% vs last month</p>
+          </div>
+
+          {/* Low Stock Indicator */}
+          <div className="mt-auto pt-4 border-t border-gray-100">
+            {loading ? (
+              <div className="h-6 bg-gray-100 rounded animate-pulse" />
+            ) : (data?.lowStockItems?.length ?? 0) > 0 ? (
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 text-rose-500 flex-shrink-0" />
+                <span className="text-xs text-rose-600 font-semibold">
+                  {data!.lowStockItems.length} item{data!.lowStockItems.length > 1 ? "s" : ""} running low — reorder soon
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <div className="w-2 h-2 rounded-full bg-emerald-500" />
+                <span className="text-xs text-emerald-600 font-medium">All stock levels healthy</span>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Recent Deliveries Table */}
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+        <div className="px-5 py-4 border-b border-gray-100">
+          <h3 className="text-sm font-bold text-slate-900">Recent Deliveries</h3>
+          <p className="text-xs text-slate-400 mt-0.5">Last 5 stock-in receipts</p>
+        </div>
+        <div className="overflow-x-auto">
+          {loading ? (
+            <div className="p-5 space-y-3">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} className="h-8 bg-gray-100 rounded animate-pulse" />
+              ))}
+            </div>
+          ) : (data?.recentStockIns ?? []).length === 0 ? (
+            <div className="py-12 text-center">
+              <Package className="h-8 w-8 text-gray-300 mx-auto mb-2" />
+              <p className="text-sm text-gray-400">No deliveries recorded yet</p>
+            </div>
+          ) : (
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="bg-gray-50 text-left">
+                  <th className="px-5 py-3 font-semibold text-slate-600 uppercase tracking-wider">Invoice Ref</th>
+                  <th className="px-5 py-3 font-semibold text-slate-600 uppercase tracking-wider">Supplier</th>
+                  <th className="px-5 py-3 font-semibold text-slate-600 uppercase tracking-wider">Date</th>
+                  <th className="px-5 py-3 font-semibold text-slate-600 uppercase tracking-wider">Items</th>
+                  <th className="px-5 py-3 font-semibold text-slate-600 uppercase tracking-wider text-right">Total (GH₵)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-50">
+                {data!.recentStockIns.map((s) => (
+                  <tr key={s.id} className="hover:bg-gray-50 transition-colors">
+                    <td className="px-5 py-3 font-mono font-medium text-slate-700">{s.referenceNumber}</td>
+                    <td className="px-5 py-3 text-slate-600">{s.supplier.name}</td>
+                    <td className="px-5 py-3 text-slate-500">{fmtDate(s.receivedDate)}</td>
+                    <td className="px-5 py-3 text-slate-600">{s.items.length} line{s.items.length !== 1 ? "s" : ""}</td>
+                    <td className="px-5 py-3 font-mono font-semibold text-slate-900 text-right">{fmt(s.totalCost)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,122 +1,165 @@
+import "dotenv/config";
+import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 
-const connectionString = process.env.DATABASE_URL;
-const pool = new Pool({ connectionString });
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: { rejectUnauthorized: false },
+});
 const adapter = new PrismaPg(pool);
 const prisma = new PrismaClient({ adapter });
 
 async function main() {
-  console.log("Seeding database...");
+  console.log("Seeding Apex Building Accessories Shop...");
 
-  // Seed Categories
+  // Default Owner Account
+  const ownerHash = await bcrypt.hash("Admin123!", 12);
+  await prisma.user.upsert({
+    where: { username: "owner" },
+    update: {},
+    create: {
+      username: "owner",
+      passwordHash: ownerHash,
+      fullName: "Shop Owner",
+      email: "owner@apexhardware.com",
+      role: "OWNER",
+    },
+  });
+
+  // Default Staff Account
+  const staffHash = await bcrypt.hash("Staff123!", 12);
+  await prisma.user.upsert({
+    where: { username: "staff" },
+    update: {},
+    create: {
+      username: "staff",
+      passwordHash: staffHash,
+      fullName: "Shop Staff",
+      email: "staff@apexhardware.com",
+      role: "STAFF",
+    },
+  });
+
+  // Categories
   const fasteners = await prisma.category.upsert({
     where: { name: "Fasteners & Screws" },
     update: {},
-    create: {
-      name: "Fasteners & Screws",
-      description: "Bolts, nuts, self-tapping screws, and anchors",
-    },
+    create: { name: "Fasteners & Screws", description: "Bolts, nuts, screws, and anchors" },
   });
 
   const sealants = await prisma.category.upsert({
     where: { name: "Sealants & Adhesives" },
     update: {},
-    create: {
-      name: "Sealants & Adhesives",
-      description: "Silicone sealants, foam expansion, and structural glues",
-    },
+    create: { name: "Sealants & Adhesives", description: "Silicone sealants, foam, and structural glues" },
   });
 
   const hardware = await prisma.category.upsert({
     where: { name: "Door & Window Hardware" },
     update: {},
-    create: {
-      name: "Door & Window Hardware",
-      description: "Hinges, locks, handles, and friction stays",
-    },
+    create: { name: "Door & Window Hardware", description: "Hinges, locks, handles, and stays" },
   });
 
-  // Seed Suppliers
-  const supplierA = await prisma.supplier.create({
+  const electrical = await prisma.category.upsert({
+    where: { name: "Electrical Fittings" },
+    update: {},
+    create: { name: "Electrical Fittings", description: "Conduits, junction boxes, cable clips" },
+  });
+
+  // Suppliers
+  const supplier1 = await prisma.supplier.create({
     data: {
-      name: "Apex Fastener Supplies Ltd",
-      contactPerson: "David Smith",
-      phone: "+1 555-0192",
-      email: "orders@apexfasteners.com",
-      address: "Industrial Zone 4, Block B",
+      name: "Apex Hardware Wholesale",
+      contactPerson: "Kwame Asante",
+      phone: "0244000111",
+      email: "kwame@apexwholesale.com",
+      address: "Suame Magazine, Kumasi",
     },
-  });
+  }).catch(() => prisma.supplier.findFirst({ where: { name: "Apex Hardware Wholesale" } })) as any;
 
-  const supplierB = await prisma.supplier.create({
+  const supplier2 = await prisma.supplier.create({
     data: {
-      name: "BuildPro Accessories Co",
-      contactPerson: "Sarah Jenkins",
-      phone: "+1 555-0843",
-      email: "sales@buildpro.com",
-      address: "Warehouse Way 12",
+      name: "BuildRight Supplies Ghana",
+      contactPerson: "Ama Osei",
+      phone: "0302000222",
+      email: "ama@buildright.gh",
+      address: "Tema Industrial Area, Accra",
     },
-  });
+  }).catch(() => prisma.supplier.findFirst({ where: { name: "BuildRight Supplies Ghana" } })) as any;
 
-  // Seed Accessories
-  await prisma.accessory.upsert({
-    where: { sku: "SCR-M6-40" },
+  // Items
+  await prisma.item.upsert({
+    where: { id: "item-bolt-m6" },
     update: {},
     create: {
-      sku: "SCR-M6-40",
+      id: "item-bolt-m6",
       name: "M6 x 40mm Hex Stainless Bolt",
-      description: "316 Grade Stainless steel hex bolt",
       categoryId: fasteners.id,
       unit: "pcs",
-      unitCost: 0.45,
+      costPrice: 2.50,
+      sellingPrice: 4.00,
       quantity: 500,
       minThreshold: 100,
-      location: "Aisle A - Rack 2",
+      location: "Shelf A1",
     },
   });
 
-  await prisma.accessory.upsert({
-    where: { sku: "SIL-WEATHER-CLR" },
+  await prisma.item.upsert({
+    where: { id: "item-silicone-clr" },
     update: {},
     create: {
-      sku: "SIL-WEATHER-CLR",
+      id: "item-silicone-clr",
       name: "Clear Weatherproof Silicone 300ml",
-      description: "Neutral cure silicone sealant for glass and aluminum",
       categoryId: sealants.id,
       unit: "tube",
-      unitCost: 4.20,
-      quantity: 15, // Low stock on purpose for testing
-      minThreshold: 30,
-      location: "Shelf B - Temp Control",
+      costPrice: 18.00,
+      sellingPrice: 28.00,
+      quantity: 8,
+      minThreshold: 15,
+      location: "Shelf B2",
     },
   });
 
-  await prisma.accessory.upsert({
-    where: { sku: "HNG-HEAVY-100" },
+  await prisma.item.upsert({
+    where: { id: "item-hinge-100" },
     update: {},
     create: {
-      sku: "HNG-HEAVY-100",
+      id: "item-hinge-100",
       name: "100mm Heavy Duty Aluminum Hinge",
-      description: "Anodized finish architectural hinge",
       categoryId: hardware.id,
       unit: "pair",
-      unitCost: 8.50,
-      quantity: 80,
-      minThreshold: 20,
-      location: "Shelf C1",
+      costPrice: 35.00,
+      sellingPrice: 55.00,
+      quantity: 45,
+      minThreshold: 10,
+      location: "Shelf C3",
     },
   });
 
-  console.log("Seeding completed successfully!");
+  await prisma.item.upsert({
+    where: { id: "item-conduit-20" },
+    update: {},
+    create: {
+      id: "item-conduit-20",
+      name: "20mm PVC Conduit Pipe 3m",
+      categoryId: electrical.id,
+      unit: "length",
+      costPrice: 12.00,
+      sellingPrice: 18.00,
+      quantity: 60,
+      minThreshold: 20,
+      location: "Shelf D1",
+    },
+  });
+
+  console.log("✓ Default owner & staff accounts created");
+  console.log("✓ Categories seeded");
+  console.log("✓ Suppliers seeded");
+  console.log("✓ Items seeded");
+  console.log("Seeding complete!");
 }
 
 main()
-  .catch((e) => {
-    console.error(e);
-    process.exit(1);
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-    await pool.end();
-  });
+  .catch((e) => { console.error(e); process.exit(1); })
+  .finally(async () => { await prisma.$disconnect(); await pool.end(); });

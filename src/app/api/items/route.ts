@@ -1,0 +1,47 @@
+import { prisma } from '@/lib/prisma';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
+import { NextResponse } from 'next/server';
+
+export async function GET() {
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const items = await prisma.item.findMany({
+      orderBy: { name: 'asc' },
+      include: { category: true }
+    });
+    return NextResponse.json(items);
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message }, { status: 500 });
+  }
+}
+
+export async function POST(req: Request) {
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    
+    const body = await req.json();
+    const { name, categoryId, unit, costPrice, sellingPrice, quantity, minThreshold, location } = body;
+    
+    const item = await prisma.item.create({
+      data: {
+        name, categoryId, unit, costPrice: Number(costPrice), sellingPrice: Number(sellingPrice), quantity: Number(quantity), minThreshold: Number(minThreshold), location
+      }
+    });
+    
+    await prisma.activityLog.create({
+      data: {
+        action: 'ITEM_CREATED',
+        details: `Created item: ${name}`,
+        userId: (session.user as any).id
+      }
+    });
+    
+    return NextResponse.json(item, { status: 201 });
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message }, { status: 500 });
+  }
+}
