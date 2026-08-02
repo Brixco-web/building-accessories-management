@@ -3,17 +3,20 @@
 import React, { useState, useEffect } from 'react';
 import AppShell from '@/components/AppShell';
 import { useSession } from 'next-auth/react';
-import { Plus, Trash2, X } from 'lucide-react';
+import { Plus, Trash2, X, Calendar, DollarSign, TrendingUp } from 'lucide-react';
 
 const formatGHC = (amount: number) => `GH₵ ${amount.toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 type Sale = {
   id: string;
-  item: { name: string; sellingPrice: number };
+  item: { name: string; unit: string };
   quantity: number;
+  sellingPrice: number;
+  costPrice: number;
   totalAmount: number;
-  customerReference: string;
-  date: string;
+  profit: number;
+  customerReference?: string;
+  dispatchedAt: string;
 };
 
 type Item = {
@@ -22,6 +25,7 @@ type Item = {
   quantity: number;
   unit: string;
   sellingPrice: number;
+  costPrice: number;
 };
 
 export default function SalesPage() {
@@ -34,9 +38,14 @@ export default function SalesPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
+  const todayStr = new Date().toISOString().split('T')[0];
+
   const [formData, setFormData] = useState({
     itemId: '',
     quantity: 1,
+    sellingPrice: 0,
+    costPrice: 0,
+    dispatchedAt: todayStr,
     customerReference: '',
     notes: ''
   });
@@ -60,14 +69,28 @@ export default function SalesPage() {
     fetchData();
   }, []);
 
-  const handleFormChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
+  const handleItemSelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const selectedId = e.target.value;
+    const selected = items.find(i => i.id === selectedId);
+    setFormData(prev => ({
+      ...prev,
+      itemId: selectedId,
+      sellingPrice: selected ? selected.sellingPrice : 0,
+      costPrice: selected ? selected.costPrice : 0,
+    }));
+    setErrorMsg('');
+  };
+
+  const handleFormChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setErrorMsg('');
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
   };
 
   const selectedItem = items.find(i => i.id === formData.itemId);
-  const totalAmount = selectedItem ? selectedItem.sellingPrice * Number(formData.quantity) : 0;
+  const totalAmount = Number(formData.quantity) * Number(formData.sellingPrice);
+  const totalCost = Number(formData.quantity) * Number(formData.costPrice);
+  const commissionProfit = totalAmount - totalCost;
 
   const submitForm = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,6 +108,9 @@ export default function SalesPage() {
         body: JSON.stringify({
           itemId: formData.itemId,
           quantity: Number(formData.quantity),
+          sellingPrice: Number(formData.sellingPrice),
+          costPrice: Number(formData.costPrice),
+          dispatchedAt: formData.dispatchedAt,
           customerReference: formData.customerReference,
           notes: formData.notes
         })
@@ -117,66 +143,119 @@ export default function SalesPage() {
   };
 
   const openModal = () => {
-    setFormData({ itemId: '', quantity: 1, customerReference: '', notes: '' });
+    setFormData({
+      itemId: '',
+      quantity: 1,
+      sellingPrice: 0,
+      costPrice: 0,
+      dispatchedAt: todayStr,
+      customerReference: '',
+      notes: ''
+    });
     setErrorMsg('');
     setIsModalOpen(true);
   };
 
+  // Summary Totals
+  const totalSalesAmount = sales.reduce((sum, s) => sum + s.totalAmount, 0);
+  const totalCommission = sales.reduce((sum, s) => sum + (s.profit || 0), 0);
+
   return (
     <AppShell>
-      <div className="p-6 max-w-7xl mx-auto">
-        <div className="flex justify-between items-center mb-6">
-          <h1 className="text-2xl font-bold text-gray-800">Sales / Stock-Out</h1>
-          <button onClick={openModal} className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors">
-            <Plus size={16} /> Record New Sale
+      <div className="p-6 max-w-7xl mx-auto space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-800">Sales &amp; Commission Ledger</h1>
+            <p className="text-sm text-gray-500">Record sales and track market price commission per item</p>
+          </div>
+          <button onClick={openModal} className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white px-5 py-2.5 rounded-xl text-sm font-semibold shadow-sm transition-all">
+            <Plus size={16} /> Record Sale
           </button>
         </div>
 
+        {/* Summary Metric Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-4">
+            <div className="p-3 bg-amber-50 rounded-xl text-amber-600">
+              <DollarSign className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Total Revenue</p>
+              <p className="text-xl font-bold text-slate-900 font-mono">{formatGHC(totalSalesAmount)}</p>
+            </div>
+          </div>
+
+          {isOwner && (
+            <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-4">
+              <div className="p-3 bg-emerald-50 rounded-xl text-emerald-600">
+                <TrendingUp className="w-6 h-6" />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Total Commission / Profit</p>
+                <p className="text-xl font-bold text-emerald-600 font-mono">{formatGHC(totalCommission)}</p>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Sales Table (Matches Client's Manual Ledger) */}
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-gray-600">
-              <thead className="bg-gray-50 text-xs uppercase font-medium text-gray-500 border-b border-gray-100">
+            <table className="w-full text-left text-sm text-gray-600 whitespace-nowrap">
+              <thead className="bg-gray-50 text-xs uppercase font-semibold text-gray-500 border-b border-gray-100">
                 <tr>
+                  <th className="px-6 py-4">Date</th>
                   <th className="px-6 py-4">Item Name</th>
                   <th className="px-6 py-4">Qty</th>
-                  <th className="px-6 py-4">Selling Price</th>
-                  <th className="px-6 py-4">Total Amount</th>
+                  <th className="px-6 py-4">Price (Selling)</th>
+                  <th className="px-6 py-4 font-bold text-slate-900">Total</th>
+                  {isOwner && <th className="px-6 py-4">Market Price</th>}
+                  {isOwner && <th className="px-6 py-4 font-bold text-emerald-600">Commission</th>}
                   <th className="px-6 py-4">Reference</th>
-                  <th className="px-6 py-4">Date</th>
-                  {isOwner && <th className="px-6 py-4 text-right">Actions</th>}
+                  {isOwner && <th className="px-6 py-4 text-right">Action</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {loading ? (
                   [...Array(3)].map((_, i) => (
                     <tr key={i} className="animate-pulse">
+                      <td className="px-6 py-4"><div className="h-4 bg-gray-200 rounded w-24"></div></td>
                       <td className="px-6 py-4"><div className="h-4 bg-gray-200 rounded w-32"></div></td>
                       <td className="px-6 py-4"><div className="h-4 bg-gray-200 rounded w-12"></div></td>
                       <td className="px-6 py-4"><div className="h-4 bg-gray-200 rounded w-16"></div></td>
-                      <td className="px-6 py-4"><div className="h-4 bg-gray-200 rounded w-24"></div></td>
-                      <td className="px-6 py-4"><div className="h-4 bg-gray-200 rounded w-24"></div></td>
-                      <td className="px-6 py-4"><div className="h-4 bg-gray-200 rounded w-24"></div></td>
+                      <td className="px-6 py-4"><div className="h-4 bg-gray-200 rounded w-20"></div></td>
+                      {isOwner && <td className="px-6 py-4"><div className="h-4 bg-gray-200 rounded w-16"></div></td>}
+                      {isOwner && <td className="px-6 py-4"><div className="h-4 bg-gray-200 rounded w-16"></div></td>}
+                      <td className="px-6 py-4"><div className="h-4 bg-gray-200 rounded w-20"></div></td>
                       {isOwner && <td className="px-6 py-4"></td>}
                     </tr>
                   ))
                 ) : sales.length === 0 ? (
                   <tr>
-                    <td colSpan={isOwner ? 7 : 6} className="px-6 py-12 text-center text-gray-500">
+                    <td colSpan={isOwner ? 9 : 6} className="px-6 py-12 text-center text-gray-400">
                       No sales recorded yet.
                     </td>
                   </tr>
                 ) : (
                   sales.map(s => (
                     <tr key={s.id} className="hover:bg-gray-50 transition-colors">
-                      <td className="px-6 py-4 font-medium text-gray-800">{s.item?.name}</td>
-                      <td className="px-6 py-4">{s.quantity}</td>
-                      <td className="px-6 py-4">{formatGHC(s.item?.sellingPrice || 0)}</td>
-                      <td className="px-6 py-4 font-medium text-gray-900">{formatGHC(s.totalAmount)}</td>
-                      <td className="px-6 py-4">{s.customerReference || '-'}</td>
-                      <td className="px-6 py-4">{new Date(s.date).toLocaleString()}</td>
+                      <td className="px-6 py-4 text-gray-500 font-medium">
+                        {new Date(s.dispatchedAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+                      </td>
+                      <td className="px-6 py-4 font-semibold text-slate-900">{s.item?.name}</td>
+                      <td className="px-6 py-4 text-slate-700">{s.quantity} {s.item?.unit || 'pcs'}</td>
+                      <td className="px-6 py-4 font-mono">{formatGHC(s.sellingPrice)}</td>
+                      <td className="px-6 py-4 font-mono font-bold text-slate-900">{formatGHC(s.totalAmount)}</td>
+                      {isOwner && <td className="px-6 py-4 font-mono text-gray-500">{formatGHC(s.costPrice)}</td>}
+                      {isOwner && (
+                        <td className="px-6 py-4 font-mono font-bold text-emerald-600">
+                          +{formatGHC(s.profit || 0)}
+                        </td>
+                      )}
+                      <td className="px-6 py-4 text-gray-400">{s.customerReference || '-'}</td>
                       {isOwner && (
                         <td className="px-6 py-4 text-right">
-                          <button onClick={() => deleteSale(s.id)} className="p-1 text-gray-400 hover:text-red-600 transition-colors">
+                          <button onClick={() => deleteSale(s.id)} className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors">
                             <Trash2 size={16} />
                           </button>
                         </td>
@@ -191,23 +270,40 @@ export default function SalesPage() {
 
         {/* Modal Form */}
         {isModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-            <div className="bg-white rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-xl">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
+            <div className="bg-white rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-2xl border border-gray-100">
               <div className="flex justify-between items-center p-6 border-b border-gray-100">
-                <h2 className="text-xl font-semibold text-gray-800">Record Sale</h2>
+                <h2 className="text-xl font-bold text-slate-900">Record Sale</h2>
                 <button onClick={() => setIsModalOpen(false)} className="text-gray-400 hover:text-gray-600"><X size={20} /></button>
               </div>
               
               <form onSubmit={submitForm} className="p-6 space-y-4">
                 {errorMsg && (
-                  <div className="p-3 bg-red-50 text-red-700 border border-red-100 rounded-lg text-sm font-medium">
+                  <div className="p-3 bg-rose-50 text-rose-700 border border-rose-100 rounded-xl text-sm font-medium">
                     {errorMsg}
                   </div>
                 )}
 
+                {/* Date Selector (Allows historical record backdating) */}
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Select Item</label>
-                  <select required name="itemId" value={formData.itemId} onChange={handleFormChange} className="w-full px-3 py-2 border rounded-lg text-sm">
+                  <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-gray-400" /> Transaction Date
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    name="dispatchedAt"
+                    value={formData.dispatchedAt}
+                    onChange={handleFormChange}
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                  />
+                  <p className="text-[11px] text-gray-400 mt-1">Change date if logging past records from paper logbook</p>
+                </div>
+
+                {/* Item Selection */}
+                <div>
+                  <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-1.5">Select Item</label>
+                  <select required name="itemId" value={formData.itemId} onChange={handleItemSelect} className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10">
                     <option value="" disabled>Choose an item...</option>
                     {items.map(i => (
                       <option key={i.id} value={i.id}>
@@ -217,33 +313,86 @@ export default function SalesPage() {
                   </select>
                 </div>
 
+                {/* Quantity */}
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Quantity</label>
-                  <input type="number" min="1" required name="quantity" value={formData.quantity} onChange={handleFormChange} className="w-full px-3 py-2 border rounded-lg text-sm" />
+                  <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-1.5">Quantity</label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    name="quantity"
+                    value={formData.quantity}
+                    onChange={handleFormChange}
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                  />
                 </div>
 
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Customer / Project Reference (Optional)</label>
-                  <input name="customerReference" value={formData.customerReference} onChange={handleFormChange} className="w-full px-3 py-2 border rounded-lg text-sm" />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Notes (Optional)</label>
-                  <textarea name="notes" value={formData.notes} onChange={handleFormChange} rows={3} className="w-full px-3 py-2 border rounded-lg text-sm resize-none" />
-                </div>
-
-                <div className="pt-4 border-t border-gray-100 mt-6">
-                  <div className="flex justify-between items-center mb-6">
-                    <span className="text-gray-500 font-medium">Total Amount</span>
-                    <span className="text-2xl font-bold text-blue-600">{formatGHC(totalAmount)}</span>
+                {/* Selling Price & Market Price */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-1.5">Selling Price (GH₵)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      required
+                      name="sellingPrice"
+                      value={formData.sellingPrice}
+                      onChange={handleFormChange}
+                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 font-mono"
+                    />
                   </div>
-                  
-                  <div className="flex gap-3 justify-end">
-                    <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 rounded-lg transition-colors">Cancel</button>
-                    <button type="submit" disabled={!selectedItem} className="px-6 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors disabled:opacity-50">
-                      Record Sale
-                    </button>
+
+                  {isOwner && (
+                    <div>
+                      <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-1.5">Market/Cost Price (GH₵)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        name="costPrice"
+                        value={formData.costPrice}
+                        onChange={handleFormChange}
+                        className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 font-mono text-gray-600"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Customer Reference */}
+                <div>
+                  <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-1.5">Customer / Project Reference (Optional)</label>
+                  <input
+                    name="customerReference"
+                    placeholder="e.g. Ama Osei / Site A"
+                    value={formData.customerReference}
+                    onChange={handleFormChange}
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                  />
+                </div>
+
+                {/* Calculated Totals Box */}
+                <div className="pt-4 border-t border-gray-100 bg-slate-50 p-4 rounded-xl space-y-2">
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs font-semibold text-gray-500 uppercase">Total Sale Amount</span>
+                    <span className="text-xl font-bold text-slate-900 font-mono">{formatGHC(totalAmount)}</span>
                   </div>
+
+                  {isOwner && (
+                    <div className="flex justify-between items-center pt-2 border-t border-gray-200/60">
+                      <span className="text-xs font-semibold text-emerald-600 uppercase">Commission / Profit</span>
+                      <span className="text-base font-bold text-emerald-600 font-mono">+{formatGHC(commissionProfit)}</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex gap-3 justify-end pt-2">
+                  <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2.5 text-sm font-semibold text-gray-600 hover:bg-gray-100 rounded-xl transition-colors">
+                    Cancel
+                  </button>
+                  <button type="submit" disabled={!selectedItem} className="px-6 py-2.5 text-sm font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-all shadow-sm disabled:opacity-50">
+                    Record Sale
+                  </button>
                 </div>
               </form>
             </div>

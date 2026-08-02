@@ -114,7 +114,9 @@ model StockOut {
   item              Item     @relation(fields: [itemId], references: [id])
   quantity          Int
   sellingPrice      Float
+  costPrice         Float    @default(0.0)
   totalAmount       Float
+  profit            Float    @default(0.0)
   customerReference String?
   notes             String?
   createdByUserId   String?

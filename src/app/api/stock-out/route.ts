@@ -27,21 +27,29 @@ export async function POST(req: Request) {
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const body = await req.json();
-    const { itemId, quantity, customerReference, notes } = body;
+    const { itemId, quantity, sellingPrice: customSellingPrice, costPrice: customCostPrice, customerReference, notes, dispatchedAt } = body;
 
     const result = await prisma.$transaction(async (tx) => {
       const item = await tx.item.findUnique({ where: { id: itemId } });
       if (!item) throw new Error('Item not found');
       if (item.quantity < Number(quantity)) throw new Error('Not enough stock');
 
+      const finalSellingPrice = customSellingPrice !== undefined ? Number(customSellingPrice) : item.sellingPrice;
+      const finalCostPrice = customCostPrice !== undefined ? Number(customCostPrice) : item.costPrice;
+      const totalAmount = finalSellingPrice * Number(quantity);
+      const profit = (finalSellingPrice - finalCostPrice) * Number(quantity);
+
       const stockOut = await tx.stockOut.create({
         data: {
           itemId,
           quantity: Number(quantity),
+          sellingPrice: finalSellingPrice,
+          costPrice: finalCostPrice,
+          totalAmount,
+          profit,
           customerReference,
           notes,
-          sellingPrice: item.sellingPrice,
-          totalAmount: item.sellingPrice * Number(quantity),
+          dispatchedAt: dispatchedAt ? new Date(dispatchedAt) : new Date(),
           createdByUserId: (session.user as any).id
         }
       });
@@ -54,7 +62,7 @@ export async function POST(req: Request) {
       await tx.activityLog.create({
         data: {
           action: 'STOCK_OUT',
-          details: `Dispatched ${quantity} of ${item.name}`,
+          details: `Dispatched ${quantity} of ${item.name} (Selling: GH₵${finalSellingPrice}, Market: GH₵${finalCostPrice}, Profit: GH₵${profit})`,
           quantityChange: -Number(quantity),
           userId: (session.user as any).id
         }
