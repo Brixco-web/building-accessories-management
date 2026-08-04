@@ -10,8 +10,9 @@ export async function GET() {
       include: { _count: { select: { items: true } } }
     });
     return NextResponse.json(categories);
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'An error occurred';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
 
@@ -27,7 +28,8 @@ export async function POST(req: Request) {
       data: { name, description }
     });
     return NextResponse.json(category, { status: 201 });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'An error occurred';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

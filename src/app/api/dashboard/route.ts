@@ -11,9 +11,9 @@ export async function GET() {
     const totalItems = await prisma.item.count();
     
     const items = await prisma.item.findMany();
-    const totalStockValue = items.reduce((sum: number, item: any) => sum + (item.quantity * item.costPrice), 0);
+    const totalStockValue = items.reduce((sum, item) => sum + (item.quantity * item.costPrice), 0);
     
-    const lowStockItems = items.filter((item: any) => item.quantity <= item.minThreshold);
+    const lowStockItems = items.filter((item) => item.quantity <= item.minThreshold);
     
     const totalSuppliers = await prisma.supplier.count();
 
@@ -22,28 +22,29 @@ export async function GET() {
     const previousMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
     const previousMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
 
+    // Use totalCost (not totalAmount) for StockIn
     const currentMonthStockIns = await prisma.stockIn.findMany({
-      where: { createdAt: { gte: currentMonthStart } }
+      where: { receivedDate: { gte: currentMonthStart } }
     });
-    const currentMonthStockIn = currentMonthStockIns.reduce((sum: number, s: any) => sum + s.totalAmount, 0);
+    const currentMonthStockIn = currentMonthStockIns.reduce((sum, s) => sum + s.totalCost, 0);
 
     const prevMonthStockIns = await prisma.stockIn.findMany({
-      where: { createdAt: { gte: previousMonthStart, lte: previousMonthEnd } }
+      where: { receivedDate: { gte: previousMonthStart, lte: previousMonthEnd } }
     });
-    const previousMonthStockIn = prevMonthStockIns.reduce((sum: number, s: any) => sum + s.totalAmount, 0);
+    const previousMonthStockIn = prevMonthStockIns.reduce((sum, s) => sum + s.totalCost, 0);
 
     const currentMonthStockOuts = await prisma.stockOut.findMany({
       where: { dispatchedAt: { gte: currentMonthStart } }
     });
-    const currentMonthSales = currentMonthStockOuts.reduce((sum: number, s: any) => sum + s.totalAmount, 0);
+    const currentMonthSales = currentMonthStockOuts.reduce((sum, s) => sum + s.totalAmount, 0);
 
     const prevMonthStockOuts = await prisma.stockOut.findMany({
       where: { dispatchedAt: { gte: previousMonthStart, lte: previousMonthEnd } }
     });
-    const previousMonthSales = prevMonthStockOuts.reduce((sum: number, s: any) => sum + s.totalAmount, 0);
+    const previousMonthSales = prevMonthStockOuts.reduce((sum, s) => sum + s.totalAmount, 0);
 
     const recentStockIns = await prisma.stockIn.findMany({
-      orderBy: { createdAt: 'desc' },
+      orderBy: { receivedDate: 'desc' },
       take: 5,
       include: {
         supplier: true,
@@ -55,7 +56,7 @@ export async function GET() {
       orderBy: { dispatchedAt: 'desc' },
       take: 5,
       include: {
-        item: { select: { name: true } }
+        item: { select: { name: true, unit: true } }
       }
     });
 
@@ -71,7 +72,8 @@ export async function GET() {
       recentStockIns,
       recentStockOuts
     });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'An error occurred';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

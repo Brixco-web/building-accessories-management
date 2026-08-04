@@ -1,3 +1,4 @@
+/* eslint-disable react-hooks/set-state-in-effect */
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
@@ -80,7 +81,11 @@ export default function InventoryPage() {
   };
 
   useEffect(() => {
-    Promise.all([fetchItems(), fetchCategories()]).then(() => setLoading(false));
+    let ignore = false;
+    Promise.all([fetchItems(), fetchCategories()]).then(() => {
+      if (!ignore) setLoading(false);
+    });
+    return () => { ignore = true; };
   }, []);
 
   const filteredItems = useMemo(() => {
@@ -198,41 +203,46 @@ export default function InventoryPage() {
 
   const renderBadge = (qty: number, threshold: number, unit: string) => {
     if (qty === 0) {
-      return <span className="px-2 py-1 bg-red-100 text-red-700 rounded-full text-xs font-medium">Out of Stock — 0 {unit}</span>;
+      return <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-red-100 text-red-700 rounded-full text-xs font-semibold whitespace-nowrap">Out of Stock · 0 {unit}</span>;
     }
     if (qty <= threshold) {
-      return <span className="px-2 py-1 bg-amber-100 text-amber-700 rounded-full text-xs font-medium">Low Stock — {qty} {unit}</span>;
+      return <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-amber-100 text-amber-700 rounded-full text-xs font-semibold whitespace-nowrap">Low Stock · {qty} {unit}</span>;
     }
-    return <span className="px-2 py-1 bg-green-100 text-green-700 rounded-full text-xs font-medium">In Stock — {qty} {unit}</span>;
+    return <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-100 text-emerald-700 rounded-full text-xs font-semibold whitespace-nowrap">In Stock · {qty} {unit}</span>;
   };
 
   return (
     <AppShell>
-      <div className="p-6 max-w-7xl mx-auto">
-        <div className="flex justify-between items-center mb-6">
-          <h1 className="text-2xl font-bold text-gray-800">Inventory Catalog</h1>
+      <div className="space-y-5">
+        {/* Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Inventory Catalog</h1>
+            <p className="text-sm text-slate-500 mt-0.5">Manage your product catalogue and stock levels</p>
+          </div>
           {isOwner && (
-            <button onClick={openAddModal} className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors">
+            <button onClick={openAddModal} className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors shadow-sm shrink-0">
               <Plus size={16} /> Add New Item
             </button>
           )}
         </div>
 
-        <div className="bg-white p-4 rounded-2xl shadow-sm mb-6 flex flex-col sm:flex-row gap-4 border border-gray-100">
+        {/* Search & Filter bar */}
+        <div className="bg-white p-3 sm:p-4 rounded-2xl shadow-sm flex flex-col sm:flex-row gap-3 border border-gray-100">
           <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
             <input
               type="text"
               placeholder="Search items..."
               value={search}
               onChange={e => setSearch(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
+              className="w-full pl-9 pr-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-sm font-semibold text-slate-900"
             />
           </div>
           <select
             value={categoryFilter}
             onChange={e => setCategoryFilter(e.target.value)}
-            className="px-4 py-2 rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm min-w-[200px]"
+            className="px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-sm font-semibold text-slate-900 bg-white sm:min-w-[180px]"
           >
             <option value="ALL">All Categories</option>
             {categories.map(c => (
@@ -242,55 +252,52 @@ export default function InventoryPage() {
         </div>
 
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-gray-600">
-              <thead className="bg-gray-50 text-xs uppercase font-medium text-gray-500 border-b border-gray-100">
+          <div className="overflow-x-auto -webkit-overflow-scrolling-touch">
+            <table className="w-full text-left text-sm whitespace-nowrap">
+              <thead className="bg-slate-50 text-xs uppercase font-bold text-slate-500 border-b border-gray-100">
                 <tr>
-                  <th className="px-6 py-4">Item Name</th>
-                  <th className="px-6 py-4">Category</th>
-                  <th className="px-6 py-4">Status</th>
-                  <th className="px-6 py-4">Selling Price</th>
-                  {isOwner && <th className="px-6 py-4">Cost Price</th>}
-                  <th className="px-6 py-4">Location</th>
-                  {isOwner && <th className="px-6 py-4 text-right">Actions</th>}
+                  <th className="px-5 py-3.5">Item Name</th>
+                  <th className="px-5 py-3.5">Category</th>
+                  <th className="px-5 py-3.5">Status</th>
+                  <th className="px-5 py-3.5">Selling Price</th>
+                  {isOwner && <th className="px-5 py-3.5">Cost Price</th>}
+                  {isOwner && <th className="px-5 py-3.5 text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {loading ? (
                   [...Array(5)].map((_, i) => (
                     <tr key={i} className="animate-pulse">
-                      <td className="px-6 py-4"><div className="h-4 bg-gray-200 rounded w-3/4"></div></td>
-                      <td className="px-6 py-4"><div className="h-4 bg-gray-200 rounded w-1/2"></div></td>
-                      <td className="px-6 py-4"><div className="h-6 bg-gray-200 rounded-full w-24"></div></td>
-                      <td className="px-6 py-4"><div className="h-4 bg-gray-200 rounded w-16"></div></td>
-                      {isOwner && <td className="px-6 py-4"><div className="h-4 bg-gray-200 rounded w-16"></div></td>}
-                      <td className="px-6 py-4"><div className="h-4 bg-gray-200 rounded w-1/2"></div></td>
-                      {isOwner && <td className="px-6 py-4"></td>}
+                      <td className="px-5 py-4"><div className="h-4 bg-gray-200 rounded w-32"></div></td>
+                      <td className="px-5 py-4"><div className="h-4 bg-gray-200 rounded w-24"></div></td>
+                      <td className="px-5 py-4"><div className="h-6 bg-gray-200 rounded-full w-28"></div></td>
+                      <td className="px-5 py-4"><div className="h-4 bg-gray-200 rounded w-20"></div></td>
+                      {isOwner && <td className="px-5 py-4"><div className="h-4 bg-gray-200 rounded w-20"></div></td>}
+                      {isOwner && <td className="px-5 py-4"></td>}
                     </tr>
                   ))
                 ) : filteredItems.length === 0 ? (
                   <tr>
-                    <td colSpan={isOwner ? 7 : 5} className="px-6 py-12 text-center text-gray-500">
+                    <td colSpan={isOwner ? 6 : 4} className="px-6 py-12 text-center text-gray-400 text-sm">
                       No items found.
                     </td>
                   </tr>
                 ) : (
                   filteredItems.map(item => (
-                    <tr key={item.id} className="hover:bg-gray-50 transition-colors">
-                      <td className="px-6 py-4 font-medium text-gray-800">{item.name}</td>
-                      <td className="px-6 py-4">{categories.find(c => c.id === item.categoryId)?.name || 'Unknown'}</td>
-                      <td className="px-6 py-4">{renderBadge(item.quantity, item.minThreshold, item.unit)}</td>
-                      <td className="px-6 py-4">{formatGHC(item.sellingPrice)}</td>
-                      {isOwner && <td className="px-6 py-4">{formatGHC(item.costPrice)}</td>}
-                      <td className="px-6 py-4">{item.location || '-'}</td>
+                    <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="px-5 py-4 font-semibold text-slate-900 max-w-[200px] truncate">{item.name}</td>
+                      <td className="px-5 py-4 font-medium text-slate-600">{categories.find(c => c.id === item.categoryId)?.name || 'Unknown'}</td>
+                      <td className="px-5 py-4">{renderBadge(item.quantity, item.minThreshold, item.unit)}</td>
+                      <td className="px-5 py-4 font-semibold text-slate-900 font-mono">{formatGHC(item.sellingPrice)}</td>
+                      {isOwner && <td className="px-5 py-4 text-slate-500 font-mono">{formatGHC(item.costPrice)}</td>}
                       {isOwner && (
-                        <td className="px-6 py-4">
-                          <div className="flex justify-end gap-2">
-                            <button onClick={() => openEditModal(item)} className="p-1 text-gray-400 hover:text-blue-600 transition-colors">
-                              <Edit2 size={16} />
+                        <td className="px-5 py-4">
+                          <div className="flex justify-end gap-1">
+                            <button onClick={() => openEditModal(item)} className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors">
+                              <Edit2 size={15} />
                             </button>
-                            <button onClick={() => { setItemToDelete(item); setIsDeleteModalOpen(true); }} className="p-1 text-gray-400 hover:text-red-600 transition-colors">
-                              <Trash2 size={16} />
+                            <button onClick={() => { setItemToDelete(item); setIsDeleteModalOpen(true); }} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
+                              <Trash2 size={15} />
                             </button>
                           </div>
                         </td>
@@ -306,19 +313,19 @@ export default function InventoryPage() {
         {/* Modal Form */}
         {(isAddModalOpen || isEditModalOpen) && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-            <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-xl">
-              <div className="flex justify-between items-center p-6 border-b border-gray-100">
-                <h2 className="text-xl font-semibold text-gray-800">{isAddModalOpen ? 'Add New Item' : 'Edit Item'}</h2>
-                <button onClick={closeModals} className="text-gray-400 hover:text-gray-600"><X size={20} /></button>
+            <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl border border-gray-100">
+              <div className="flex justify-between items-center p-6 border-b border-gray-100 bg-slate-50/50">
+                <h2 className="text-xl font-bold text-slate-900">{isAddModalOpen ? 'Add New Item' : 'Edit Item'}</h2>
+                <button onClick={closeModals} className="text-gray-400 hover:text-gray-600 p-1 rounded-lg hover:bg-gray-100"><X size={20} /></button>
               </div>
               <form onSubmit={e => submitForm(e, isEditModalOpen)} className="p-6 space-y-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Item Name</label>
-                  <input required name="name" value={formData.name} onChange={handleFormChange} className="w-full px-3 py-2 border rounded-lg text-sm" />
+                  <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Item Name</label>
+                  <input required name="name" value={formData.name} onChange={handleFormChange} placeholder="e.g. PVC Conduit Pipe 20mm" className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Category</label>
-                  <select required name="categoryId" value={formData.categoryId} onChange={handleFormChange} className="w-full px-3 py-2 border rounded-lg text-sm">
+                  <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Category</label>
+                  <select required name="categoryId" value={formData.categoryId} onChange={handleFormChange} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all">
                     <option value="" disabled>Select category...</option>
                     {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                     <option value="NEW">+ Create New Category</option>
@@ -326,45 +333,39 @@ export default function InventoryPage() {
                 </div>
                 {formData.categoryId === 'NEW' && (
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">New Category Name</label>
-                    <input required name="newCategoryName" value={formData.newCategoryName} onChange={handleFormChange} className="w-full px-3 py-2 border rounded-lg text-sm" />
+                    <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">New Category Name</label>
+                    <input required name="newCategoryName" value={formData.newCategoryName} onChange={handleFormChange} placeholder="e.g. Electrical Fittings" className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all" />
                   </div>
                 )}
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Unit</label>
-                    <select required name="unit" value={formData.unit} onChange={handleFormChange} className="w-full px-3 py-2 border rounded-lg text-sm">
+                    <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Unit</label>
+                    <select required name="unit" value={formData.unit} onChange={handleFormChange} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all">
                       {['pcs', 'box', 'tube', 'pair', 'roll', 'length', 'kg', 'litre', 'set'].map(u => <option key={u} value={u}>{u}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Initial Quantity</label>
-                    <input type="number" min="0" required name="quantity" value={formData.quantity} onChange={handleFormChange} className="w-full px-3 py-2 border rounded-lg text-sm" />
+                    <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Initial Quantity</label>
+                    <input type="number" min="0" required name="quantity" value={formData.quantity} onChange={handleFormChange} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all" />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Selling Price (GH₵)</label>
-                    <input type="number" step="0.01" min="0" required name="sellingPrice" value={formData.sellingPrice} onChange={handleFormChange} className="w-full px-3 py-2 border rounded-lg text-sm" />
+                    <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Selling Price (GH₵)</label>
+                    <input type="number" step="0.01" min="0" required name="sellingPrice" value={formData.sellingPrice} onChange={handleFormChange} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all font-mono" />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Cost Price (GH₵)</label>
-                    <input type="number" step="0.01" min="0" required name="costPrice" value={formData.costPrice} onChange={handleFormChange} className="w-full px-3 py-2 border rounded-lg text-sm" />
+                    <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Cost Price (GH₵)</label>
+                    <input type="number" step="0.01" min="0" required name="costPrice" value={formData.costPrice} onChange={handleFormChange} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all font-mono" />
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Reorder Alert Level</label>
-                    <input type="number" min="0" required name="minThreshold" value={formData.minThreshold} onChange={handleFormChange} className="w-full px-3 py-2 border rounded-lg text-sm" />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Shelf Location</label>
-                    <input name="location" value={formData.location} onChange={handleFormChange} className="w-full px-3 py-2 border rounded-lg text-sm" />
-                  </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Reorder Alert Level (Low Stock Threshold)</label>
+                  <input type="number" min="0" required name="minThreshold" value={formData.minThreshold} onChange={handleFormChange} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all" />
                 </div>
                 <div className="pt-4 border-t border-gray-100 flex justify-end gap-3">
-                  <button type="button" onClick={closeModals} className="px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 rounded-lg transition-colors">Cancel</button>
-                  <button type="submit" className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors">
+                  <button type="button" onClick={closeModals} className="px-5 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors">Cancel</button>
+                  <button type="submit" className="px-5 py-2.5 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-all shadow-md shadow-blue-600/20">
                     {isAddModalOpen ? 'Create Item' : 'Save Changes'}
                   </button>
                 </div>

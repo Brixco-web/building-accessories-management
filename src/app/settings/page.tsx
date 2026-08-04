@@ -15,6 +15,7 @@ interface Staff {
 
 export default function SettingsPage() {
   const { data: session, status } = useSession();
+  const isOwner = session?.user?.role === 'OWNER';
   
   // My Account States
   const [newUsername, setNewUsername] = useState('');
@@ -37,19 +38,7 @@ export default function SettingsPage() {
     role: 'STAFF'
   });
 
-  const isOwner = session?.user?.role === 'OWNER';
-
-  useEffect(() => {
-    if (session?.user?.username) {
-      setNewUsername(session.user.username);
-    }
-    if (isOwner) {
-      fetchStaff();
-    }
-  }, [session, isOwner]);
-
   const fetchStaff = async () => {
-    setLoadingStaff(true);
     try {
       const res = await fetch('/api/users');
       if (res.ok) {
@@ -62,6 +51,24 @@ export default function SettingsPage() {
       setLoadingStaff(false);
     }
   };
+
+  useEffect(() => {
+    let ignore = false;
+    if (isOwner) {
+      fetch('/api/users')
+        .then(res => res.ok ? res.json() : [])
+        .then(data => {
+          if (!ignore) {
+            setStaff(data);
+            setLoadingStaff(false);
+          }
+        })
+        .catch(() => {
+          if (!ignore) setLoadingStaff(false);
+        });
+    }
+    return () => { ignore = true; };
+  }, [isOwner]);
 
   const handleUpdateUsername = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,7 +84,7 @@ export default function SettingsPage() {
       } else {
         setAccountMsg({ type: 'error', text: 'Failed to update username.' });
       }
-    } catch (error) {
+    } catch {
       setAccountMsg({ type: 'error', text: 'An error occurred.' });
     }
   };
@@ -102,7 +109,7 @@ export default function SettingsPage() {
       } else {
         setAccountMsg({ type: 'error', text: 'Failed to update password. Check your current password.' });
       }
-    } catch (error) {
+    } catch {
       setAccountMsg({ type: 'error', text: 'An error occurred.' });
     }
   };
@@ -157,10 +164,10 @@ export default function SettingsPage() {
 
   return (
     <AppShell>
-      <div className="p-6 max-w-5xl mx-auto space-y-8">
+      <div className="space-y-6">
         <div className="flex items-center gap-2">
-          <Settings className="w-6 h-6 text-gray-700" />
-          <h1 className="text-2xl font-semibold text-gray-800">Settings</h1>
+          <Settings className="w-5 h-5 text-gray-600 shrink-0" />
+          <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Settings</h1>
         </div>
 
         {accountMsg.text && (

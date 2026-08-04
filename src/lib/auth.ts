@@ -46,18 +46,18 @@ export const authOptions: NextAuthOptions = {
     async jwt({ token, user }) {
       if (user) {
         token.id = user.id;
-        token.username = (user as any).username;
-        token.fullName = (user as any).fullName;
-        token.role = (user as any).role;
+        token.username = user.username;
+        token.fullName = user.fullName;
+        token.role = user.role;
       }
       return token;
     },
     async session({ session, token }) {
       if (token) {
-        session.user.id = token.id as string;
-        (session.user as any).username = token.username;
-        (session.user as any).fullName = token.fullName;
-        (session.user as any).role = token.role;
+        session.user.id = token.id;
+        session.user.username = token.username;
+        session.user.fullName = token.fullName;
+        session.user.role = token.role;
       }
       return session;
     },

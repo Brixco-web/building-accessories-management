@@ -12,7 +12,7 @@ interface DashboardData {
   currentMonthSales: number;
   previousMonthSales: number;
   lowStockItems: { id: string; name: string; quantity: number; minThreshold: number }[];
-  recentStockIns: { id: string; referenceNumber: string; supplier: { name: string }; receivedDate: string; totalCost: number; items: any[] }[];
+  recentStockIns: { id: string; referenceNumber: string; supplier: { name: string }; receivedDate: string; totalCost: number; items: unknown[] }[];
 }
 
 function GlowBar({ value, max, color }: { value: number; max: number; color: "green" | "amber" }) {

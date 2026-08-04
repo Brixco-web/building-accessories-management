@@ -32,41 +32,11 @@ const YEARS = ['2024', '2025', '2026', '2027'];
 const formatGhc = (n: number) => `GH₵ ${n.toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export default function ReportsPage() {
-  const { data: session, status } = useSession();
+  const { data: session } = useSession();
   const [month, setMonth] = useState((new Date().getMonth() + 1).toString());
   const [year, setYear] = useState(new Date().getFullYear().toString());
   const [loading, setLoading] = useState(false);
   const [reportData, setReportData] = useState<ReportData | null>(null);
-
-  useEffect(() => {
-    if (session?.user?.role === 'OWNER') {
-      loadReport();
-    }
-  }, [session]);
-
-  if (status === 'loading') {
-    return (
-      <AppShell>
-        <div className="p-6 space-y-4 animate-pulse">
-          <div className="h-8 bg-gray-200 rounded w-1/4"></div>
-          <div className="h-32 bg-gray-200 rounded-2xl w-full"></div>
-        </div>
-      </AppShell>
-    );
-  }
-
-  if (session?.user?.role !== 'OWNER') {
-    return (
-      <AppShell>
-        <div className="p-6 flex items-center justify-center h-[80vh]">
-          <div className="text-center space-y-4">
-            <h1 className="text-2xl font-semibold text-gray-800">Access Restricted</h1>
-            <p className="text-gray-500 text-sm">You do not have permission to view this page.</p>
-          </div>
-        </div>
-      </AppShell>
-    );
-  }
 
   const loadReport = async () => {
     setLoading(true);
@@ -85,6 +55,27 @@ export default function ReportsPage() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    let ignore = false;
+    if (session?.user?.role === 'OWNER') {
+      fetch(`/api/reports/monthly?month=${month}&year=${year}`)
+        .then(res => res.ok ? res.json() : null)
+        .then(data => {
+          if (!ignore) {
+            setReportData(data);
+            setLoading(false);
+          }
+        })
+        .catch(() => {
+          if (!ignore) {
+            setReportData(null);
+            setLoading(false);
+          }
+        });
+    }
+    return () => { ignore = true; };
+  }, [session, month, year]);
 
   const downloadPDF = () => {
     if (!reportData) return;
@@ -110,7 +101,7 @@ export default function ReportsPage() {
     doc.text(`Total Sales Value: ${formatGhc(reportData.totalSalesValue)}`, 14, 56);
 
     const tableColumn = ["Item Name", "Unit", "Stock In (Qty)", "Stock In Value", "Sold (Qty)", "Sales Value"];
-    const tableRows: any[] = [];
+    const tableRows: (string | number)[][] = [];
 
     reportData.breakdown.forEach(item => {
       const row = [
@@ -147,7 +138,7 @@ export default function ReportsPage() {
       }
     });
 
-    const finalY = (doc as any).lastAutoTable.finalY || 65;
+    const finalY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY || 65;
     doc.setFontSize(10);
     doc.text('Manager Signature: ___________', 14, finalY + 20);
     
@@ -160,7 +151,7 @@ export default function ReportsPage() {
 
   return (
     <AppShell>
-      <div className="p-6 max-w-7xl mx-auto space-y-6">
+      <div className="space-y-5">
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <div className="flex items-center gap-2">
             <FileText className="w-6 h-6 text-gray-700" />
@@ -291,7 +282,7 @@ export default function ReportsPage() {
           <div className="bg-white p-12 rounded-2xl shadow-sm border border-gray-100 flex flex-col items-center justify-center text-center">
             <FileText className="w-12 h-12 text-gray-300 mb-4" />
             <h3 className="text-lg font-medium text-gray-900 mb-1">No Report Selected</h3>
-            <p className="text-gray-500 text-sm">Select a month and year and click "Load Report" to view data.</p>
+            <p className="text-gray-500 text-sm">Select a month and year and click &quot;Load Report&quot; to view data.</p>
           </div>
         )}
       </div>

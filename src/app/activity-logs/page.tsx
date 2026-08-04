@@ -21,14 +21,7 @@ export default function ActivityLogsPage() {
   const [logs, setLogs] = useState<ActivityLog[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (session?.user?.role === 'OWNER') {
-      fetchLogs();
-    }
-  }, [session]);
-
   const fetchLogs = async () => {
-    setLoading(true);
     try {
       const res = await fetch('/api/activity-logs?limit=100');
       if (res.ok) {
@@ -41,6 +34,24 @@ export default function ActivityLogsPage() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    let ignore = false;
+    if (session?.user?.role === 'OWNER') {
+      fetch('/api/activity-logs?limit=100')
+        .then(res => res.ok ? res.json() : [])
+        .then(data => {
+          if (!ignore) {
+            setLogs(data);
+            setLoading(false);
+          }
+        })
+        .catch(() => {
+          if (!ignore) setLoading(false);
+        });
+    }
+    return () => { ignore = true; };
+  }, [session]);
 
   const getActionBadgeColor = (action: string) => {
     switch (action) {
@@ -88,7 +99,7 @@ export default function ActivityLogsPage() {
 
   return (
     <AppShell>
-      <div className="p-6 max-w-7xl mx-auto space-y-6">
+      <div className="space-y-5">
         <div className="flex items-center gap-2 mb-6">
           <Activity className="w-6 h-6 text-gray-700" />
           <h1 className="text-2xl font-semibold text-gray-800">Activity Logs</h1>

@@ -36,12 +36,13 @@ export async function POST(req: Request) {
       data: {
         action: 'ITEM_CREATED',
         details: `Created item: ${name}`,
-        userId: (session.user as any).id
+        userId: session.user.id
       }
     });
     
     return NextResponse.json(item, { status: 201 });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'An error occurred';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

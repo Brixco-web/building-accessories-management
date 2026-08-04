@@ -24,3 +24,64 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* ── Global Form Input & Textbox Styles ── */
+input,
+select,
+textarea {
+  color: #0f172a !important; /* Deep slate for high contrast */
+  font-weight: 500 !important;
+  font-size: 0.875rem;
+  background-color: #f8fafc;
+  border-color: #cbd5e1;
+  transition: all 0.15s ease-in-out;
+}
+
+input:hover,
+select:hover,
+textarea:hover {
+  border-color: #94a3b8;
+  background-color: #ffffff;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #3b82f6 !important;
+  outline: none !important;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2) !important;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #64748b !important;
+  font-weight: 400;
+}
+
+/* Select options readability */
+option {
+  color: #0f172a !important;
+  background-color: #ffffff !important;
+  padding: 8px;
+}
+
+/* Custom scrollbars for clean UI */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}

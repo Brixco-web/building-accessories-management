@@ -66,7 +66,20 @@ export default function SalesPage() {
   };
 
   useEffect(() => {
-    fetchData();
+    let ignore = false;
+    Promise.all([
+      fetch('/api/stock-out'),
+      fetch('/api/items')
+    ]).then(async ([sRes, iRes]) => {
+      if (!ignore) {
+        if (sRes.ok) setSales(await sRes.json());
+        if (iRes.ok) setItems(await iRes.json());
+        setLoading(false);
+      }
+    }).catch(() => {
+      if (!ignore) setLoading(false);
+    });
+    return () => { ignore = true; };
   }, []);
 
   const handleItemSelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -75,14 +88,12 @@ export default function SalesPage() {
     setFormData(prev => ({
       ...prev,
       itemId: selectedId,
-      sellingPrice: selected ? selected.sellingPrice : 0,
-      costPrice: selected ? selected.costPrice : 0,
+      sellingPrice: selected?.sellingPrice || 0,
+      costPrice: selected?.costPrice || 0
     }));
-    setErrorMsg('');
   };
 
-  const handleFormChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    setErrorMsg('');
+  const handleFormChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
   };
@@ -94,42 +105,42 @@ export default function SalesPage() {
 
   const submitForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedItem) return;
+    setErrorMsg('');
 
-    if (Number(formData.quantity) > selectedItem.quantity) {
-      setErrorMsg(`Insufficient stock! Only ${selectedItem.quantity} ${selectedItem.unit} available.`);
-      return;
-    }
+    if (!formData.itemId) return setErrorMsg('Please select an item');
+    if (Number(formData.quantity) <= 0) return setErrorMsg('Quantity must be greater than 0');
 
     try {
+      const payload = {
+        itemId: formData.itemId,
+        quantity: Number(formData.quantity),
+        sellingPrice: Number(formData.sellingPrice),
+        costPrice: Number(formData.costPrice),
+        dispatchedAt: new Date(formData.dispatchedAt).toISOString(),
+        customerReference: formData.customerReference,
+        notes: formData.notes
+      };
+
       const res = await fetch('/api/stock-out', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          itemId: formData.itemId,
-          quantity: Number(formData.quantity),
-          sellingPrice: Number(formData.sellingPrice),
-          costPrice: Number(formData.costPrice),
-          dispatchedAt: formData.dispatchedAt,
-          customerReference: formData.customerReference,
-          notes: formData.notes
-        })
+        body: JSON.stringify(payload)
       });
 
       if (res.ok) {
         setIsModalOpen(false);
         fetchData();
       } else {
-        const errorData = await res.json();
-        setErrorMsg(errorData.error || 'Failed to record sale');
+        const data = await res.json();
+        setErrorMsg(data.error || 'Failed to record sale');
       }
-    } catch (err) {
-      setErrorMsg('Error recording sale');
+    } catch {
+      setErrorMsg('An error occurred while saving the sale');
     }
   };
 
   const deleteSale = async (id: string) => {
-    if (!confirm('Delete this sale record?')) return;
+    if (!confirm('Are you sure you want to delete this sale record?')) return;
     try {
       const res = await fetch(`/api/stock-out/${id}`, { method: 'DELETE' });
       if (res.ok) {
@@ -137,7 +148,7 @@ export default function SalesPage() {
       } else {
         alert('Failed to delete sale');
       }
-    } catch (err) {
+    } catch {
       alert('Error deleting sale');
     }
   };
@@ -162,13 +173,13 @@ export default function SalesPage() {
 
   return (
     <AppShell>
-      <div className="p-6 max-w-7xl mx-auto space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold text-gray-800">Sales &amp; Commission Ledger</h1>
-            <p className="text-sm text-gray-500">Record sales and track market price commission per item</p>
+            <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Sales &amp; Commission Ledger</h1>
+            <p className="text-sm text-slate-500 mt-0.5">Record sales and track market price commission per item</p>
           </div>
-          <button onClick={openModal} className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white px-5 py-2.5 rounded-xl text-sm font-semibold shadow-sm transition-all">
+          <button onClick={openModal} className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white px-5 py-2.5 rounded-xl text-sm font-semibold shadow-sm transition-all shrink-0">
             <Plus size={16} /> Record Sale
           </button>
         </div>
@@ -286,8 +297,8 @@ export default function SalesPage() {
 
                 {/* Date Selector (Allows historical record backdating) */}
                 <div>
-                  <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-                    <Calendar className="w-3.5 h-3.5 text-gray-400" /> Transaction Date
+                  <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-amber-600" /> Transaction Date
                   </label>
                   <input
                     type="date"
@@ -295,15 +306,15 @@ export default function SalesPage() {
                     name="dispatchedAt"
                     value={formData.dispatchedAt}
                     onChange={handleFormChange}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-600 transition-all"
                   />
-                  <p className="text-[11px] text-gray-400 mt-1">Change date if logging past records from paper logbook</p>
+                  <p className="text-[11px] font-medium text-slate-500 mt-1">Change date if logging past records from paper logbook</p>
                 </div>
 
                 {/* Item Selection */}
                 <div>
-                  <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-1.5">Select Item</label>
-                  <select required name="itemId" value={formData.itemId} onChange={handleItemSelect} className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10">
+                  <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Select Item</label>
+                  <select required name="itemId" value={formData.itemId} onChange={handleItemSelect} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-600 transition-all">
                     <option value="" disabled>Choose an item...</option>
                     {items.map(i => (
                       <option key={i.id} value={i.id}>
@@ -315,7 +326,7 @@ export default function SalesPage() {
 
                 {/* Quantity */}
                 <div>
-                  <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-1.5">Quantity</label>
+                  <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Quantity</label>
                   <input
                     type="number"
                     min="1"
@@ -323,14 +334,14 @@ export default function SalesPage() {
                     name="quantity"
                     value={formData.quantity}
                     onChange={handleFormChange}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-600 transition-all"
                   />
                 </div>
 
                 {/* Selling Price & Market Price */}
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-1.5">Selling Price (GH₵)</label>
+                    <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Selling Price (GH₵)</label>
                     <input
                       type="number"
                       step="0.01"
@@ -339,13 +350,13 @@ export default function SalesPage() {
                       name="sellingPrice"
                       value={formData.sellingPrice}
                       onChange={handleFormChange}
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 font-mono"
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-600 transition-all font-mono"
                     />
                   </div>
 
                   {isOwner && (
                     <div>
-                      <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-1.5">Market/Cost Price (GH₵)</label>
+                      <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Market/Cost Price (GH₵)</label>
                       <input
                         type="number"
                         step="0.01"
@@ -353,7 +364,7 @@ export default function SalesPage() {
                         name="costPrice"
                         value={formData.costPrice}
                         onChange={handleFormChange}
-                        className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 font-mono text-gray-600"
+                        className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-600 transition-all font-mono"
                       />
                     </div>
                   )}
@@ -361,13 +372,13 @@ export default function SalesPage() {
 
                 {/* Customer Reference */}
                 <div>
-                  <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-1.5">Customer / Project Reference (Optional)</label>
+                  <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Customer / Project Reference (Optional)</label>
                   <input
                     name="customerReference"
                     placeholder="e.g. Ama Osei / Site A"
                     value={formData.customerReference}
                     onChange={handleFormChange}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-600 transition-all"
                   />
                 </div>
 

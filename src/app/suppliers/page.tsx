@@ -36,12 +36,7 @@ export default function SuppliersPage() {
 
   const isOwner = session?.user?.role === 'OWNER';
 
-  useEffect(() => {
-    fetchSuppliers();
-  }, []);
-
   const fetchSuppliers = async () => {
-    setLoading(true);
     try {
       const res = await fetch('/api/suppliers');
       if (res.ok) {
@@ -54,6 +49,23 @@ export default function SuppliersPage() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    let ignore = false;
+    fetch('/api/suppliers')
+      .then(res => res.ok ? res.json() : [])
+      .then(data => {
+        if (!ignore) {
+          setSuppliers(data);
+          setLoading(false);
+        }
+      })
+      .catch(err => {
+        console.error('Error fetching suppliers:', err);
+        if (!ignore) setLoading(false);
+      });
+    return () => { ignore = true; };
+  }, []);
 
   const handleOpenAdd = () => {
     setFormData({ name: '', contactPerson: '', phone: '', email: '', address: '' });
@@ -146,17 +158,20 @@ export default function SuppliersPage() {
 
   return (
     <AppShell>
-      <div className="p-6 max-w-7xl mx-auto space-y-6">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+      <div className="space-y-5">
+        <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3">
           <div className="flex items-center gap-2">
-            <Users className="w-6 h-6 text-gray-700" />
-            <h1 className="text-2xl font-semibold text-gray-800">Suppliers Directory</h1>
+            <Users className="w-5 h-5 text-gray-600 shrink-0" />
+            <div>
+              <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Suppliers Directory</h1>
+              <p className="text-sm text-slate-500 mt-0.5 hidden sm:block">Manage your suppliers and contact info</p>
+            </div>
           </div>
 
           {isOwner && (
             <button
               onClick={handleOpenAdd}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm rounded-xl font-medium transition-colors flex items-center gap-2 shadow-sm"
+              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm rounded-xl font-semibold transition-colors flex items-center gap-2 shadow-sm shrink-0"
             >
               <Plus className="w-4 h-4" />
               Add Supplier

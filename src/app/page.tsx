@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import AppShell from "@/components/AppShell";
 import OwnerDashboard from "@/components/dashboards/OwnerDashboard";
@@ -8,7 +7,7 @@ import StaffDashboard from "@/components/dashboards/StaffDashboard";
 
 export default function HomePage() {
   const { data: session, status } = useSession();
-  const role = (session?.user as any)?.role;
+  const role = session?.user?.role;
 
   if (status === "loading") {
     return (

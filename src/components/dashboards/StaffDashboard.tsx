@@ -16,7 +16,7 @@ const fmt = (n: number) =>
 
 export default function StaffDashboard() {
   const { data: session } = useSession();
-  const fullName = (session?.user as any)?.fullName ?? "there";
+  const fullName = session?.user?.fullName ?? "there";
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -36,7 +36,7 @@ export default function StaffDashboard() {
       {/* Greeting */}
       <div className="mb-6">
         <h2 className="text-xl font-serif font-bold text-slate-900">{greeting}, {firstName}! 👋</h2>
-        <p className="text-sm text-slate-500 mt-0.5">Here's what's happening in the shop today.</p>
+        <p className="text-sm text-slate-500 mt-0.5">Here&lsquo;s what&apos;s happening in the shop today.</p>
       </div>
 
       {/* Quick Action Buttons */}
