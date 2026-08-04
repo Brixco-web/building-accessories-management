@@ -9,6 +9,7 @@ export default withAuth(
     callbacks: {
       authorized: ({ token }) => !!token,
     },
+    secret: process.env.NEXTAUTH_SECRET || "apex-building-accessories-secret-2026-brixco",
   }
 );
 
