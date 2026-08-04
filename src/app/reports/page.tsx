@@ -32,7 +32,7 @@ const YEARS = ['2024', '2025', '2026', '2027'];
 const formatGhc = (n: number) => `GH₵ ${n.toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export default function ReportsPage() {
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
   const [month, setMonth] = useState((new Date().getMonth() + 1).toString());
   const [year, setYear] = useState(new Date().getFullYear().toString());
   const [loading, setLoading] = useState(false);
@@ -59,6 +59,8 @@ export default function ReportsPage() {
   useEffect(() => {
     let ignore = false;
     if (session?.user?.role === 'OWNER') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setLoading(true);
       fetch(`/api/reports/monthly?month=${month}&year=${year}`)
         .then(res => res.ok ? res.json() : null)
         .then(data => {
@@ -97,13 +99,13 @@ export default function ReportsPage() {
     doc.text(`Generated: ${new Date().toLocaleDateString()}`, 14, 40);
 
     doc.setTextColor(0);
-    doc.text(`Total Stock Received Value: ${formatGhc(reportData.totalStockReceivedValue)}`, 14, 50);
-    doc.text(`Total Sales Value: ${formatGhc(reportData.totalSalesValue)}`, 14, 56);
+    doc.text(`Total Stock Received Value: ${formatGhc(reportData.totalStockReceivedValue || 0)}`, 14, 50);
+    doc.text(`Total Sales Value: ${formatGhc(reportData.totalSalesValue || 0)}`, 14, 56);
 
     const tableColumn = ["Item Name", "Unit", "Stock In (Qty)", "Stock In Value", "Sold (Qty)", "Sales Value"];
     const tableRows: (string | number)[][] = [];
 
-    reportData.breakdown.forEach(item => {
+    (reportData.breakdown || []).forEach(item => {
       const row = [
         item.itemName,
         item.unit,
@@ -118,10 +120,10 @@ export default function ReportsPage() {
     tableRows.push([
       'TOTALS',
       '',
-      reportData.totalStockReceivedQty.toString(),
-      formatGhc(reportData.totalStockReceivedValue),
-      reportData.totalSalesQty.toString(),
-      formatGhc(reportData.totalSalesValue)
+      (reportData.totalStockReceivedQty || 0).toString(),
+      formatGhc(reportData.totalStockReceivedValue || 0),
+      (reportData.totalSalesQty || 0).toString(),
+      formatGhc(reportData.totalSalesValue || 0)
     ]);
 
     autoTable(doc, {
@@ -148,6 +150,8 @@ export default function ReportsPage() {
 
     doc.save(`Apex-Report-${monthName}-${year}.pdf`);
   };
+
+  const breakdownList = reportData?.breakdown ?? [];
 
   return (
     <AppShell>
@@ -195,7 +199,7 @@ export default function ReportsPage() {
           </div>
         </div>
 
-        {loading ? (
+        {status === 'loading' || loading ? (
           <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {[1, 2, 3].map(i => (
@@ -216,16 +220,16 @@ export default function ReportsPage() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
                 <p className="text-sm font-medium text-gray-500 mb-1">Total Stock Received</p>
-                <p className="text-2xl font-bold text-green-600">{formatGhc(reportData.totalStockReceivedValue)}</p>
+                <p className="text-2xl font-bold text-green-600">{formatGhc(reportData.totalStockReceivedValue || 0)}</p>
               </div>
               <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
                 <p className="text-sm font-medium text-gray-500 mb-1">Total Sales Value</p>
-                <p className="text-2xl font-bold text-amber-600">{formatGhc(reportData.totalSalesValue)}</p>
+                <p className="text-2xl font-bold text-amber-600">{formatGhc(reportData.totalSalesValue || 0)}</p>
               </div>
               <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
                 <p className="text-sm font-medium text-gray-500 mb-1">Net Inventory Change</p>
-                <p className={`text-2xl font-bold ${reportData.netInventoryChange >= 0 ? 'text-blue-600' : 'text-red-600'}`}>
-                  {formatGhc(reportData.netInventoryChange)}
+                <p className={`text-2xl font-bold ${(reportData.netInventoryChange || 0) >= 0 ? 'text-blue-600' : 'text-red-600'}`}>
+                  {formatGhc(reportData.netInventoryChange || 0)}
                 </p>
               </div>
             </div>
@@ -244,33 +248,33 @@ export default function ReportsPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
-                    {reportData.breakdown.length === 0 ? (
+                    {breakdownList.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="px-6 py-8 text-center text-gray-500">
-                          No data found for this period.
+                          No transaction records found for this month.
                         </td>
                       </tr>
                     ) : (
-                      reportData.breakdown.map((item, idx) => (
+                      breakdownList.map((item, idx) => (
                         <tr key={idx} className="hover:bg-gray-50/50 transition-colors">
-                          <td className="px-6 py-4">{item.itemName}</td>
-                          <td className="px-6 py-4">{item.unit}</td>
-                          <td className="px-6 py-4 text-right text-green-600">{item.stockInQty}</td>
-                          <td className="px-6 py-4 text-right">{formatGhc(item.stockInValue)}</td>
-                          <td className="px-6 py-4 text-right text-amber-600">{item.soldQty}</td>
-                          <td className="px-6 py-4 text-right">{formatGhc(item.salesValue)}</td>
+                          <td className="px-6 py-4 font-medium text-gray-900">{item.itemName}</td>
+                          <td className="px-6 py-4 text-gray-500">{item.unit}</td>
+                          <td className="px-6 py-4 text-right text-green-600 font-mono">{item.stockInQty}</td>
+                          <td className="px-6 py-4 text-right font-mono">{formatGhc(item.stockInValue)}</td>
+                          <td className="px-6 py-4 text-right text-amber-600 font-mono">{item.soldQty}</td>
+                          <td className="px-6 py-4 text-right font-mono">{formatGhc(item.salesValue)}</td>
                         </tr>
                       ))
                     )}
                   </tbody>
-                  {reportData.breakdown.length > 0 && (
+                  {breakdownList.length > 0 && (
                     <tfoot className="bg-gray-50/50 font-bold border-t border-gray-200">
                       <tr>
                         <td className="px-6 py-4" colSpan={2}>TOTALS</td>
-                        <td className="px-6 py-4 text-right text-green-700">{reportData.totalStockReceivedQty}</td>
-                        <td className="px-6 py-4 text-right">{formatGhc(reportData.totalStockReceivedValue)}</td>
-                        <td className="px-6 py-4 text-right text-amber-700">{reportData.totalSalesQty}</td>
-                        <td className="px-6 py-4 text-right">{formatGhc(reportData.totalSalesValue)}</td>
+                        <td className="px-6 py-4 text-right text-green-700 font-mono">{reportData.totalStockReceivedQty || 0}</td>
+                        <td className="px-6 py-4 text-right font-mono">{formatGhc(reportData.totalStockReceivedValue || 0)}</td>
+                        <td className="px-6 py-4 text-right text-amber-700 font-mono">{reportData.totalSalesQty || 0}</td>
+                        <td className="px-6 py-4 text-right font-mono">{formatGhc(reportData.totalSalesValue || 0)}</td>
                       </tr>
                     </tfoot>
                   )}
@@ -281,7 +285,7 @@ export default function ReportsPage() {
         ) : (
           <div className="bg-white p-12 rounded-2xl shadow-sm border border-gray-100 flex flex-col items-center justify-center text-center">
             <FileText className="w-12 h-12 text-gray-300 mb-4" />
-            <h3 className="text-lg font-medium text-gray-900 mb-1">No Report Selected</h3>
+            <h3 className="text-lg font-medium text-gray-900 mb-1">No Report Loaded</h3>
             <p className="text-gray-500 text-sm">Select a month and year and click &quot;Load Report&quot; to view data.</p>
           </div>
         )}

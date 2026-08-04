@@ -20,7 +20,7 @@ export async function GET(req: Request) {
 
     const stockIns = await prisma.stockIn.findMany({
       where: {
-        createdAt: {
+        receivedDate: {
           gte: startDate,
           lte: endDate
         }
@@ -42,56 +42,74 @@ export async function GET(req: Request) {
       include: { item: true }
     });
 
-    let totalStockInValue = 0;
-    let totalStockOutValue = 0;
-    const itemMap = new Map();
+    let totalStockReceivedQty = 0;
+    let totalStockReceivedValue = 0;
+    let totalSalesQty = 0;
+    let totalSalesValue = 0;
+
+    const itemMap = new Map<string, {
+      itemName: string;
+      unit: string;
+      stockInQty: number;
+      stockInValue: number;
+      soldQty: number;
+      salesValue: number;
+    }>();
 
     for (const si of stockIns) {
       for (const sii of si.items) {
-        totalStockInValue += (sii.quantity * sii.unitCost);
+        totalStockReceivedQty += sii.quantity;
+        totalStockReceivedValue += sii.totalCost;
         
         if (!itemMap.has(sii.itemId)) {
           itemMap.set(sii.itemId, {
             itemName: sii.item.name,
             unit: sii.item.unit,
-            totalStockInQty: 0,
-            totalStockInCost: 0,
-            totalStockOutQty: 0,
-            totalStockOutAmount: 0
+            stockInQty: 0,
+            stockInValue: 0,
+            soldQty: 0,
+            salesValue: 0
           });
         }
         
-        const i = itemMap.get(sii.itemId);
-        i.totalStockInQty += sii.quantity;
-        i.totalStockInCost += (sii.quantity * sii.unitCost);
+        const entry = itemMap.get(sii.itemId)!;
+        entry.stockInQty += sii.quantity;
+        entry.stockInValue += sii.totalCost;
       }
     }
 
     for (const so of stockOuts) {
-      totalStockOutValue += so.totalAmount;
+      totalSalesQty += so.quantity;
+      totalSalesValue += so.totalAmount;
       
       if (!itemMap.has(so.itemId)) {
         itemMap.set(so.itemId, {
           itemName: so.item.name,
           unit: so.item.unit,
-          totalStockInQty: 0,
-          totalStockInCost: 0,
-          totalStockOutQty: 0,
-          totalStockOutAmount: 0
+          stockInQty: 0,
+          stockInValue: 0,
+          soldQty: 0,
+          salesValue: 0
         });
       }
       
-      const i = itemMap.get(so.itemId);
-      i.totalStockOutQty += so.quantity;
-      i.totalStockOutAmount += so.totalAmount;
+      const entry = itemMap.get(so.itemId)!;
+      entry.soldQty += so.quantity;
+      entry.salesValue += so.totalAmount;
     }
+
+    const netInventoryChange = totalStockReceivedValue - totalSalesValue;
+    const breakdown = Array.from(itemMap.values());
 
     return NextResponse.json({
       month: parseInt(month),
       year: parseInt(year),
-      totalStockInValue,
-      totalStockOutValue,
-      items: Array.from(itemMap.values())
+      totalStockReceivedQty,
+      totalStockReceivedValue,
+      totalSalesQty,
+      totalSalesValue,
+      netInventoryChange,
+      breakdown
     });
 
   } catch (err: any) {
