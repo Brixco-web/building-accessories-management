@@ -3,6 +3,8 @@
 import { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
 import AppShell from '@/components/AppShell';
+import ActionButton from '@/components/ActionButton';
+import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { Settings, User, Lock, Users, Shield, Building2, Plus, Trash2, X } from 'lucide-react';
 
 interface Staff {
@@ -70,7 +72,7 @@ export default function SettingsPage() {
     return () => { ignore = true; };
   }, [isOwner]);
 
-  const handleUpdateUsername = async (e: React.FormEvent) => {
+  const { run: handleUpdateUsername, loading: updatingUsername } = useAsyncAction(async (e: React.FormEvent) => {
     e.preventDefault();
     if (!session?.user?.id) return;
     try {
@@ -87,9 +89,9 @@ export default function SettingsPage() {
     } catch {
       setAccountMsg({ type: 'error', text: 'An error occurred.' });
     }
-  };
+  });
 
-  const handleUpdatePassword = async (e: React.FormEvent) => {
+  const { run: handleUpdatePassword, loading: updatingPassword } = useAsyncAction(async (e: React.FormEvent) => {
     e.preventDefault();
     if (newPassword !== confirmPassword) {
       setAccountMsg({ type: 'error', text: 'New passwords do not match.' });
@@ -112,9 +114,9 @@ export default function SettingsPage() {
     } catch {
       setAccountMsg({ type: 'error', text: 'An error occurred.' });
     }
-  };
+  });
 
-  const handleAddStaffSubmit = async (e: React.FormEvent) => {
+  const { run: handleAddStaffSubmit, loading: addingStaff } = useAsyncAction(async (e: React.FormEvent) => {
     e.preventDefault();
     try {
       const res = await fetch('/api/users', {
@@ -132,9 +134,9 @@ export default function SettingsPage() {
     } catch (error) {
       console.error(error);
     }
-  };
+  });
 
-  const handleDeleteStaffConfirm = async () => {
+  const { run: handleDeleteStaffConfirm, loading: deletingStaff } = useAsyncAction(async () => {
     if (!selectedStaff) return;
     try {
       const res = await fetch(`/api/users/${selectedStaff.id}`, {
@@ -149,7 +151,7 @@ export default function SettingsPage() {
     } catch (error) {
       console.error(error);
     }
-  };
+  });
 
   if (status === 'loading') {
     return (
@@ -194,7 +196,7 @@ export default function SettingsPage() {
                   <label className="text-xs font-medium text-gray-600 uppercase tracking-wider">New Username</label>
                   <input required type="text" value={newUsername} onChange={e => setNewUsername(e.target.value)} className="w-full px-3 py-2 border rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
                 </div>
-                <button type="submit" className="px-4 py-2 text-sm font-medium text-white bg-gray-900 hover:bg-gray-800 rounded-xl transition-colors w-full sm:w-auto">Update Username</button>
+                <ActionButton type="submit" loading={updatingUsername} loadingText="Saving..." className="px-4 py-2 text-sm font-medium text-white bg-gray-900 hover:bg-gray-800 rounded-xl transition-colors w-full sm:w-auto disabled:opacity-60">Update Username</ActionButton>
               </form>
 
               <form onSubmit={handleUpdatePassword} className="space-y-4">
@@ -211,7 +213,7 @@ export default function SettingsPage() {
                   <label className="text-xs font-medium text-gray-600 uppercase tracking-wider">Confirm New Password</label>
                   <input required type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} className="w-full px-3 py-2 border rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
                 </div>
-                <button type="submit" className="px-4 py-2 text-sm font-medium text-white bg-gray-900 hover:bg-gray-800 rounded-xl transition-colors w-full sm:w-auto">Update Password</button>
+                <ActionButton type="submit" loading={updatingPassword} loadingText="Saving..." className="px-4 py-2 text-sm font-medium text-white bg-gray-900 hover:bg-gray-800 rounded-xl transition-colors w-full sm:w-auto disabled:opacity-60">Update Password</ActionButton>
               </form>
             </div>
           </section>
@@ -335,7 +337,7 @@ export default function SettingsPage() {
               </div>
               <div className="pt-4 flex justify-end gap-3 sticky bottom-0 bg-white">
                 <button type="button" onClick={() => setIsAddStaffOpen(false)} className="px-4 py-2 text-sm font-medium text-gray-600 bg-gray-50 hover:bg-gray-100 rounded-xl transition-colors">Cancel</button>
-                <button type="submit" className="px-4 py-2 text-sm font-medium text-white bg-purple-600 hover:bg-purple-700 rounded-xl transition-colors shadow-sm">Add Staff</button>
+                <ActionButton type="submit" loading={addingStaff} loadingText="Adding..." className="px-4 py-2 text-sm font-medium text-white bg-purple-600 hover:bg-purple-700 rounded-xl transition-colors shadow-sm disabled:opacity-60">Add Staff</ActionButton>
               </div>
             </form>
           </div>
@@ -355,7 +357,7 @@ export default function SettingsPage() {
             </p>
             <div className="pt-2 flex justify-center gap-3">
               <button onClick={() => setIsDeleteStaffOpen(false)} className="px-4 py-2 text-sm font-medium text-gray-600 bg-gray-50 hover:bg-gray-100 rounded-xl transition-colors flex-1">Cancel</button>
-              <button onClick={handleDeleteStaffConfirm} className="px-4 py-2 text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-xl transition-colors shadow-sm flex-1">Yes, Delete</button>
+              <ActionButton onClick={handleDeleteStaffConfirm} loading={deletingStaff} loadingText="Deleting..." className="px-4 py-2 text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-xl transition-colors shadow-sm flex-1 disabled:opacity-60">Yes, Delete</ActionButton>
             </div>
           </div>
         </div>

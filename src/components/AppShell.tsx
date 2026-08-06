@@ -10,6 +10,7 @@ import {
   PackagePlus,
   ShoppingCart,
   FileBarChart2,
+  DollarSign,
   ClipboardList,
   Truck,
   Settings,
@@ -23,8 +24,9 @@ import {
 const ownerNav = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/inventory", label: "Inventory", icon: Boxes },
-  { href: "/stock-in", label: "Stock In", icon: PackagePlus },
+  { href: "/orders", label: "Orders", icon: PackagePlus },
   { href: "/sales", label: "Sales", icon: ShoppingCart },
+  { href: "/financial", label: "Financial", icon: DollarSign },
   { href: "/reports", label: "Reports", icon: FileBarChart2 },
   { href: "/activity-logs", label: "Activity Logs", icon: ClipboardList },
   { href: "/suppliers", label: "Suppliers", icon: Truck },
@@ -34,7 +36,7 @@ const ownerNav = [
 const staffNav = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/inventory", label: "Inventory", icon: Boxes },
-  { href: "/stock-in", label: "Stock In", icon: PackagePlus },
+  { href: "/orders", label: "Orders", icon: PackagePlus },
   { href: "/sales", label: "Sales", icon: ShoppingCart },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

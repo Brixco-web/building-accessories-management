@@ -14,14 +14,20 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const oldItem = await prisma.item.findUnique({ where: { id } });
     if (!oldItem) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
+    const { name, categoryId, supplierId, unit, costPrice, sellingPrice, quantity, minThreshold, location } = body;
+
     const updatedItem = await prisma.item.update({
       where: { id },
       data: {
-        ...body,
-        costPrice: body.costPrice !== undefined ? Number(body.costPrice) : undefined,
-        sellingPrice: body.sellingPrice !== undefined ? Number(body.sellingPrice) : undefined,
-        quantity: body.quantity !== undefined ? Number(body.quantity) : undefined,
-        minThreshold: body.minThreshold !== undefined ? Number(body.minThreshold) : undefined,
+        ...(name !== undefined && { name }),
+        ...(categoryId !== undefined && { categoryId }),
+        ...(supplierId !== undefined && { supplierId: supplierId || null }),
+        ...(unit !== undefined && { unit }),
+        ...(costPrice !== undefined && { costPrice: Number(costPrice) }),
+        ...(sellingPrice !== undefined && { sellingPrice: Number(sellingPrice) }),
+        ...(quantity !== undefined && { quantity: Number(quantity) }),
+        ...(minThreshold !== undefined && { minThreshold: Number(minThreshold) }),
+        ...(location !== undefined && { location }),
       }
     });
 

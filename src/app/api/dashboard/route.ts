@@ -13,7 +13,15 @@ export async function GET() {
     const items = await prisma.item.findMany();
     const totalStockValue = items.reduce((sum, item) => sum + (item.quantity * item.costPrice), 0);
     
-    const lowStockItems = items.filter((item) => item.quantity <= item.minThreshold);
+    const lowStockItems = items
+      .filter((item) => item.quantity <= item.minThreshold)
+      .map(({ id, name, quantity, minThreshold, unit }) => ({
+        id,
+        name,
+        quantity,
+        minThreshold,
+        unit,
+      }));
     
     const totalSuppliers = await prisma.supplier.count();
 
@@ -48,9 +56,14 @@ export async function GET() {
       take: 5,
       include: {
         supplier: true,
-        _count: { select: { items: true } }
-      }
+        _count: { select: { items: true } },
+      },
     });
+
+    const recentStockInsSummary = recentStockIns.map(({ _count, ...stockIn }) => ({
+      ...stockIn,
+      itemCount: _count.items,
+    }));
 
     const recentStockOuts = await prisma.stockOut.findMany({
       orderBy: { dispatchedAt: 'desc' },
@@ -69,7 +82,7 @@ export async function GET() {
       previousMonthStockIn,
       currentMonthSales,
       previousMonthSales,
-      recentStockIns,
+      recentStockIns: recentStockInsSummary,
       recentStockOuts
     });
   } catch (err) {

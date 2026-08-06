@@ -10,7 +10,7 @@ export async function GET() {
 
     const items = await prisma.item.findMany({
       orderBy: { name: 'asc' },
-      include: { category: true }
+      include: { category: true, supplier: true }
     });
     return NextResponse.json(items);
   } catch (err: any) {
@@ -24,11 +24,19 @@ export async function POST(req: Request) {
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     
     const body = await req.json();
-    const { name, categoryId, unit, costPrice, sellingPrice, quantity, minThreshold, location } = body;
+    const { name, categoryId, supplierId, unit, costPrice, sellingPrice, quantity, minThreshold, location } = body;
     
     const item = await prisma.item.create({
       data: {
-        name, categoryId, unit, costPrice: Number(costPrice), sellingPrice: Number(sellingPrice), quantity: Number(quantity), minThreshold: Number(minThreshold), location
+        name,
+        categoryId,
+        supplierId: supplierId || null,
+        unit,
+        costPrice: Number(costPrice),
+        sellingPrice: Number(sellingPrice),
+        quantity: Number(quantity),
+        minThreshold: Number(minThreshold),
+        location,
       }
     });
     

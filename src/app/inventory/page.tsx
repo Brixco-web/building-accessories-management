@@ -3,6 +3,10 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import AppShell from '@/components/AppShell';
+import NumberInput from '@/components/NumberInput';
+import PaymentModal, { PaymentContext } from '@/components/PaymentModal';
+import ActionButton from '@/components/ActionButton';
+import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { useSession } from 'next-auth/react';
 import { Search, Plus, Edit2, Trash2, X, PackagePlus } from 'lucide-react';
 
@@ -16,6 +20,8 @@ type Item = {
   name: string;
   categoryId: string;
   category?: Category;
+  supplierId?: string | null;
+  supplier?: Supplier;
   unit: string;
   quantity: number;
   sellingPrice: number;
@@ -50,7 +56,7 @@ export default function InventoryPage() {
   const [itemToEdit, setItemToEdit] = useState<Item | null>(null);
   const [itemToDelete, setItemToDelete] = useState<Item | null>(null);
   const [itemToRestock, setItemToRestock] = useState<Item | null>(null);
-  const [restockSubmitting, setRestockSubmitting] = useState(false);
+  const [paymentContext, setPaymentContext] = useState<PaymentContext | null>(null);
   const [restockForm, setRestockForm] = useState({
     quantity: 1,
     costPrice: 0,
@@ -65,6 +71,8 @@ export default function InventoryPage() {
     name: '',
     categoryId: '',
     newCategoryName: '',
+    supplierId: '',
+    newSupplierName: '',
     unit: 'pcs',
     quantity: 1,
     sellingPrice: 0,
@@ -79,6 +87,9 @@ export default function InventoryPage() {
       if (res.ok) {
         const data = await res.json();
         setItems(data);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        console.error('Failed to fetch items:', err.error || res.statusText);
       }
     } catch (e) {
       console.error(e);
@@ -127,15 +138,13 @@ export default function InventoryPage() {
 
   const handleFormChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
-    setFormData(prev => ({
-      ...prev,
-      [name]: ['quantity', 'sellingPrice', 'costPrice', 'minThreshold'].includes(name) ? Number(value) : value
-    }));
+    setFormData(prev => ({ ...prev, [name]: value }));
   };
 
-  const submitForm = async (e: React.FormEvent, isEdit: boolean) => {
+  const { run: submitForm, loading: savingItem } = useAsyncAction(async (e: React.FormEvent, isEdit: boolean) => {
     e.preventDefault();
     let finalCategoryId = formData.categoryId;
+    let finalSupplierId = formData.supplierId || null;
 
     if (formData.categoryId === 'NEW') {
       try {
@@ -158,9 +167,31 @@ export default function InventoryPage() {
       }
     }
 
+    if (formData.supplierId === 'NEW') {
+      try {
+        const res = await fetch('/api/suppliers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: formData.newSupplierName })
+        });
+        if (res.ok) {
+          const newSupplier = await res.json();
+          finalSupplierId = newSupplier.id;
+          await fetchSuppliers();
+        } else {
+          alert('Failed to create supplier');
+          return;
+        }
+      } catch (err) {
+        alert('Error creating supplier');
+        return;
+      }
+    }
+
     const payload = {
       name: formData.name,
       categoryId: finalCategoryId,
+      supplierId: finalSupplierId,
       unit: formData.unit,
       quantity: Number(formData.quantity),
       sellingPrice: Number(formData.sellingPrice),
@@ -171,6 +202,7 @@ export default function InventoryPage() {
 
     const url = isEdit && itemToEdit ? `/api/items/${itemToEdit.id}` : '/api/items';
     const method = isEdit ? 'PATCH' : 'POST';
+    const isNewItem = isAddModalOpen && !isEdit;
 
     try {
       const res = await fetch(url, {
@@ -179,17 +211,38 @@ export default function InventoryPage() {
         body: JSON.stringify(payload)
       });
       if (res.ok) {
+        const savedItem = await res.json();
         await fetchItems();
-        closeModals();
+        setIsAddModalOpen(false);
+        setIsEditModalOpen(false);
+        setItemToEdit(null);
+
+        const qty = Number(formData.quantity);
+        const goodsCost = qty * Number(formData.costPrice);
+        if (isNewItem && isOwner && finalSupplierId && qty > 0) {
+          const supplierName =
+            suppliers.find(s => s.id === finalSupplierId)?.name ||
+            formData.newSupplierName ||
+            'Supplier';
+          setPaymentContext({
+            supplierId: finalSupplierId,
+            supplierName,
+            goodsCost,
+            context: 'stock_in',
+            referenceLabel: `New item: ${savedItem.name} (${qty} ${formData.unit})`,
+          });
+        } else {
+          closeModals();
+        }
       } else {
         alert('Failed to save item');
       }
     } catch (err) {
       alert('Error saving item');
     }
-  };
+  });
 
-  const handleDelete = async () => {
+  const { run: handleDelete, loading: deletingItem } = useAsyncAction(async () => {
     if (!itemToDelete) return;
     try {
       const res = await fetch(`/api/items/${itemToDelete.id}`, { method: 'DELETE' });
@@ -202,11 +255,12 @@ export default function InventoryPage() {
     } catch (err) {
       alert('Error deleting item');
     }
-  };
+  });
 
   const openAddModal = () => {
     setFormData({
-      name: '', categoryId: categories[0]?.id || '', newCategoryName: '', unit: 'pcs',
+      name: '', categoryId: categories[0]?.id || '', newCategoryName: '',
+      supplierId: suppliers[0]?.id || '', newSupplierName: '', unit: 'pcs',
       quantity: 1, sellingPrice: 0, costPrice: 0, minThreshold: 5, location: ''
     });
     setIsAddModalOpen(true);
@@ -215,7 +269,8 @@ export default function InventoryPage() {
   const openEditModal = (item: Item) => {
     setItemToEdit(item);
     setFormData({
-      name: item.name, categoryId: item.categoryId, newCategoryName: '', unit: item.unit,
+      name: item.name, categoryId: item.categoryId, newCategoryName: '',
+      supplierId: item.supplierId || '', newSupplierName: '', unit: item.unit,
       quantity: item.quantity, sellingPrice: item.sellingPrice, costPrice: item.costPrice,
       minThreshold: item.minThreshold, location: item.location || ''
     });
@@ -242,10 +297,7 @@ export default function InventoryPage() {
 
   const handleRestockFormChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
-    setRestockForm(prev => ({
-      ...prev,
-      [name]: ['quantity', 'costPrice', 'sellingPrice'].includes(name) ? Number(value) : value,
-    }));
+    setRestockForm(prev => ({ ...prev, [name]: value }));
   };
 
   const openRestockModal = (item: Item) => {
@@ -263,8 +315,9 @@ export default function InventoryPage() {
   };
 
   const recordStockIn = async (itemId: string, itemName: string) => {
+    const referenceNumber = `RESTOCK-${Date.now()}`;
     const payload = {
-      referenceNumber: `RESTOCK-${Date.now()}`,
+      referenceNumber,
       supplierId: restockForm.supplierId,
       receivedDate: new Date().toISOString(),
       notes: restockForm.mode === 'new'
@@ -284,9 +337,10 @@ export default function InventoryPage() {
     });
 
     if (!res.ok) throw new Error('Failed to record stock-in');
+    return { referenceNumber, goodsCost: Number(restockForm.quantity) * Number(restockForm.costPrice) };
   };
 
-  const handleRestock = async (e: React.FormEvent) => {
+  const { run: handleRestock, loading: restockSubmitting } = useAsyncAction(async (e: React.FormEvent) => {
     e.preventDefault();
     if (!itemToRestock || restockForm.quantity <= 0) return;
     if (!restockForm.supplierId) {
@@ -302,8 +356,10 @@ export default function InventoryPage() {
       return;
     }
 
-    setRestockSubmitting(true);
     try {
+      let itemName = itemToRestock.name;
+      let stockResult: { referenceNumber: string; goodsCost: number } | undefined;
+
       if (restockForm.mode === 'new') {
         const createRes = await fetch('/api/items', {
           method: 'POST',
@@ -326,9 +382,10 @@ export default function InventoryPage() {
         }
 
         const newItem = await createRes.json();
-        await recordStockIn(newItem.id, newItem.name);
+        itemName = newItem.name;
+        stockResult = await recordStockIn(newItem.id, newItem.name);
       } else {
-        await recordStockIn(itemToRestock.id, itemToRestock.name);
+        stockResult = await recordStockIn(itemToRestock.id, itemToRestock.name);
 
         const pricesChanged =
           restockForm.costPrice !== itemToRestock.costPrice ||
@@ -354,13 +411,25 @@ export default function InventoryPage() {
       }
 
       await fetchItems();
-      closeModals();
+      setIsRestockModalOpen(false);
+      setItemToRestock(null);
+
+      const supplier = suppliers.find(s => s.id === restockForm.supplierId);
+      if (isOwner && stockResult && restockForm.supplierId) {
+        setPaymentContext({
+          supplierId: restockForm.supplierId,
+          supplierName: supplier?.name || 'Supplier',
+          goodsCost: stockResult.goodsCost,
+          context: 'stock_in',
+          referenceLabel: `Stock-in ${stockResult.referenceNumber} · ${itemName}`,
+        });
+      } else {
+        closeModals();
+      }
     } catch {
       alert('Error restocking item');
-    } finally {
-      setRestockSubmitting(false);
     }
-  };
+  });
 
   const renderBadge = (qty: number, threshold: number, unit: string) => {
     if (qty === 0) {
@@ -509,6 +578,35 @@ export default function InventoryPage() {
                     <input required name="newCategoryName" value={formData.newCategoryName} onChange={handleFormChange} placeholder="e.g. Electrical Fittings" className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all" />
                   </div>
                 )}
+                <div>
+                  <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Supplier</label>
+                  <div className="flex gap-2">
+                    <select
+                      name="supplierId"
+                      value={formData.supplierId}
+                      onChange={handleFormChange}
+                      className="flex-1 px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all"
+                    >
+                      <option value="">No supplier</option>
+                      {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                      <option value="NEW">+ Create New Supplier</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => setFormData(prev => ({ ...prev, supplierId: 'NEW' }))}
+                      title="Add new supplier"
+                      className="shrink-0 inline-flex items-center justify-center px-3 py-2.5 bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 rounded-xl transition-colors"
+                    >
+                      <Plus size={16} />
+                    </button>
+                  </div>
+                </div>
+                {formData.supplierId === 'NEW' && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">New Supplier Name</label>
+                    <input required name="newSupplierName" value={formData.newSupplierName} onChange={handleFormChange} placeholder="e.g. Apex Hardware Wholesale" className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all" />
+                  </div>
+                )}
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Unit</label>
@@ -518,28 +616,28 @@ export default function InventoryPage() {
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Initial Quantity</label>
-                    <input type="number" min="0" required name="quantity" value={formData.quantity} onChange={handleFormChange} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all" />
+                    <NumberInput integer min={0} required value={formData.quantity} onChange={v => setFormData(prev => ({ ...prev, quantity: v }))} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all" />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Selling Price (GH₵)</label>
-                    <input type="number" step="0.01" min="0" required name="sellingPrice" value={formData.sellingPrice} onChange={handleFormChange} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all font-mono" />
+                    <NumberInput step={0.01} min={0} required value={formData.sellingPrice} onChange={v => setFormData(prev => ({ ...prev, sellingPrice: v }))} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all font-mono" />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Cost Price (GH₵)</label>
-                    <input type="number" step="0.01" min="0" required name="costPrice" value={formData.costPrice} onChange={handleFormChange} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all font-mono" />
+                    <NumberInput step={0.01} min={0} required value={formData.costPrice} onChange={v => setFormData(prev => ({ ...prev, costPrice: v }))} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all font-mono" />
                   </div>
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Reorder Alert Level (Low Stock Threshold)</label>
-                  <input type="number" min="0" required name="minThreshold" value={formData.minThreshold} onChange={handleFormChange} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all" />
+                  <NumberInput integer min={0} required value={formData.minThreshold} onChange={v => setFormData(prev => ({ ...prev, minThreshold: v }))} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all" />
                 </div>
                 <div className="pt-4 border-t border-gray-100 flex justify-end gap-3">
                   <button type="button" onClick={closeModals} className="px-5 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors">Cancel</button>
-                  <button type="submit" className="px-5 py-2.5 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-all shadow-md shadow-blue-600/20">
+                  <ActionButton type="submit" loading={savingItem} loadingText="Saving..." className="px-5 py-2.5 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-all shadow-md shadow-blue-600/20 disabled:opacity-60">
                     {isAddModalOpen ? 'Create Item' : 'Save Changes'}
-                  </button>
+                  </ActionButton>
                 </div>
               </form>
             </div>
@@ -565,13 +663,12 @@ export default function InventoryPage() {
 
                 <div className="rounded-2xl border-2 border-emerald-200 bg-emerald-50/50 p-4">
                   <label className="block text-xs font-bold text-emerald-800 uppercase tracking-wider mb-2 text-center">Quantity to add</label>
-                  <input
-                    type="number"
-                    min="1"
+                  <NumberInput
+                    integer
+                    min={1}
                     required
-                    name="quantity"
                     value={restockForm.quantity}
-                    onChange={handleRestockFormChange}
+                    onChange={v => setRestockForm(prev => ({ ...prev, quantity: v }))}
                     className="w-full px-4 py-4 bg-white border-2 border-emerald-300 rounded-xl text-4xl font-bold text-center text-slate-900 focus:ring-4 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none transition-all font-mono"
                   />
                   <p className="text-xs text-emerald-700 text-center mt-2 font-medium">{itemToRestock.unit}</p>
@@ -628,29 +725,11 @@ export default function InventoryPage() {
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Cost Price (GH₵)</label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      required
-                      name="costPrice"
-                      value={restockForm.costPrice}
-                      onChange={handleRestockFormChange}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none transition-all font-mono"
-                    />
+                    <NumberInput step={0.01} min={0} required value={restockForm.costPrice} onChange={v => setRestockForm(prev => ({ ...prev, costPrice: v }))} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none transition-all font-mono" />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Selling Price (GH₵)</label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      required
-                      name="sellingPrice"
-                      value={restockForm.sellingPrice}
-                      onChange={handleRestockFormChange}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none transition-all font-mono"
-                    />
+                    <NumberInput step={0.01} min={0} required value={restockForm.sellingPrice} onChange={v => setRestockForm(prev => ({ ...prev, sellingPrice: v }))} className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none transition-all font-mono" />
                   </div>
                 </div>
 
@@ -660,17 +739,15 @@ export default function InventoryPage() {
 
                 <div className="flex justify-end gap-3 pt-2">
                   <button type="button" onClick={closeModals} className="px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors">Cancel</button>
-                  <button
+                  <ActionButton
                     type="submit"
+                    loading={restockSubmitting}
+                    loadingText="Saving..."
                     disabled={restockSubmitting}
                     className={`px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60 rounded-xl transition-all shadow-md ${restockForm.mode === 'new' ? 'bg-blue-600 hover:bg-blue-700 shadow-blue-600/20' : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/20'}`}
                   >
-                    {restockSubmitting
-                      ? 'Saving...'
-                      : restockForm.mode === 'new'
-                        ? 'Create & Restock'
-                        : 'Restock'}
-                  </button>
+                    {restockForm.mode === 'new' ? 'Create & Restock' : 'Restock'}
+                  </ActionButton>
                 </div>
               </form>
             </div>
@@ -688,12 +765,19 @@ export default function InventoryPage() {
               <p className="text-sm text-gray-500 mb-6">Are you sure you want to delete {itemToDelete.name}? This cannot be undone.</p>
               <div className="flex justify-center gap-3">
                 <button onClick={closeModals} className="px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 rounded-lg transition-colors">Cancel</button>
-                <button onClick={handleDelete} className="px-4 py-2 text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors">Delete</button>
+                <ActionButton onClick={handleDelete} loading={deletingItem} loadingText="Deleting..." className="px-4 py-2 text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors disabled:opacity-60">Delete</ActionButton>
               </div>
             </div>
           </div>
         )}
       </div>
+
+      <PaymentModal
+        open={!!paymentContext}
+        payment={paymentContext}
+        onClose={() => setPaymentContext(null)}
+        onComplete={() => setPaymentContext(null)}
+      />
     </AppShell>
   );
 }
