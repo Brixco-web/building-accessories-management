@@ -4,7 +4,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import AppShell from '@/components/AppShell';
 import { useSession } from 'next-auth/react';
-import { Search, Plus, Edit2, Trash2, X } from 'lucide-react';
+import { Search, Plus, Edit2, Trash2, X, PackagePlus } from 'lucide-react';
 
 type Category = {
   id: string;
@@ -24,6 +24,11 @@ type Item = {
   location?: string;
 };
 
+type Supplier = {
+  id: string;
+  name: string;
+};
+
 const formatGHC = (amount: number) => `GH₵ ${amount.toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export default function InventoryPage() {
@@ -32,6 +37,7 @@ export default function InventoryPage() {
 
   const [items, setItems] = useState<Item[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [search, setSearch] = useState('');
@@ -40,8 +46,19 @@ export default function InventoryPage() {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [isRestockModalOpen, setIsRestockModalOpen] = useState(false);
   const [itemToEdit, setItemToEdit] = useState<Item | null>(null);
   const [itemToDelete, setItemToDelete] = useState<Item | null>(null);
+  const [itemToRestock, setItemToRestock] = useState<Item | null>(null);
+  const [restockSubmitting, setRestockSubmitting] = useState(false);
+  const [restockForm, setRestockForm] = useState({
+    quantity: 1,
+    costPrice: 0,
+    sellingPrice: 0,
+    supplierId: '',
+    mode: 'existing' as 'existing' | 'new',
+    newItemName: '',
+  });
 
   // Form states
   const [formData, setFormData] = useState({
@@ -80,9 +97,21 @@ export default function InventoryPage() {
     }
   };
 
+  const fetchSuppliers = async () => {
+    try {
+      const res = await fetch('/api/suppliers');
+      if (res.ok) {
+        const data = await res.json();
+        setSuppliers(data);
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
   useEffect(() => {
     let ignore = false;
-    Promise.all([fetchItems(), fetchCategories()]).then(() => {
+    Promise.all([fetchItems(), fetchCategories(), fetchSuppliers()]).then(() => {
       if (!ignore) setLoading(false);
     });
     return () => { ignore = true; };
@@ -197,8 +226,140 @@ export default function InventoryPage() {
     setIsAddModalOpen(false);
     setIsEditModalOpen(false);
     setIsDeleteModalOpen(false);
+    setIsRestockModalOpen(false);
     setItemToEdit(null);
     setItemToDelete(null);
+    setItemToRestock(null);
+    setRestockForm({
+      quantity: 1,
+      costPrice: 0,
+      sellingPrice: 0,
+      supplierId: '',
+      mode: 'existing',
+      newItemName: '',
+    });
+  };
+
+  const handleRestockFormChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    const { name, value } = e.target;
+    setRestockForm(prev => ({
+      ...prev,
+      [name]: ['quantity', 'costPrice', 'sellingPrice'].includes(name) ? Number(value) : value,
+    }));
+  };
+
+  const openRestockModal = (item: Item) => {
+    const suggestedQty = Math.max(item.minThreshold - item.quantity, 1);
+    setItemToRestock(item);
+    setRestockForm({
+      quantity: suggestedQty,
+      costPrice: item.costPrice,
+      sellingPrice: item.sellingPrice,
+      supplierId: suppliers[0]?.id || '',
+      mode: 'existing',
+      newItemName: item.name,
+    });
+    setIsRestockModalOpen(true);
+  };
+
+  const recordStockIn = async (itemId: string, itemName: string) => {
+    const payload = {
+      referenceNumber: `RESTOCK-${Date.now()}`,
+      supplierId: restockForm.supplierId,
+      receivedDate: new Date().toISOString(),
+      notes: restockForm.mode === 'new'
+        ? `New item batch: ${itemName}`
+        : `Restock for ${itemName}`,
+      items: [{
+        itemId,
+        quantity: Number(restockForm.quantity),
+        unitCost: Number(restockForm.costPrice),
+      }],
+    };
+
+    const res = await fetch('/api/stock-in', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+
+    if (!res.ok) throw new Error('Failed to record stock-in');
+  };
+
+  const handleRestock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!itemToRestock || restockForm.quantity <= 0) return;
+    if (!restockForm.supplierId) {
+      alert('Please select a supplier.');
+      return;
+    }
+    if (suppliers.length === 0) {
+      alert('No suppliers available. Add a supplier first.');
+      return;
+    }
+    if (restockForm.mode === 'new' && !restockForm.newItemName.trim()) {
+      alert('Please enter a name for the new item.');
+      return;
+    }
+
+    setRestockSubmitting(true);
+    try {
+      if (restockForm.mode === 'new') {
+        const createRes = await fetch('/api/items', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: restockForm.newItemName.trim(),
+            categoryId: itemToRestock.categoryId,
+            unit: itemToRestock.unit,
+            quantity: 0,
+            costPrice: Number(restockForm.costPrice),
+            sellingPrice: Number(restockForm.sellingPrice),
+            minThreshold: itemToRestock.minThreshold,
+            location: itemToRestock.location || '',
+          }),
+        });
+
+        if (!createRes.ok) {
+          alert('Failed to create new item');
+          return;
+        }
+
+        const newItem = await createRes.json();
+        await recordStockIn(newItem.id, newItem.name);
+      } else {
+        await recordStockIn(itemToRestock.id, itemToRestock.name);
+
+        const pricesChanged =
+          restockForm.costPrice !== itemToRestock.costPrice ||
+          restockForm.sellingPrice !== itemToRestock.sellingPrice;
+
+        if (isOwner && pricesChanged) {
+          const patchRes = await fetch(`/api/items/${itemToRestock.id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              costPrice: Number(restockForm.costPrice),
+              sellingPrice: Number(restockForm.sellingPrice),
+            }),
+          });
+
+          if (!patchRes.ok) {
+            alert('Stock added but failed to update prices');
+            await fetchItems();
+            closeModals();
+            return;
+          }
+        }
+      }
+
+      await fetchItems();
+      closeModals();
+    } catch {
+      alert('Error restocking item');
+    } finally {
+      setRestockSubmitting(false);
+    }
   };
 
   const renderBadge = (qty: number, threshold: number, unit: string) => {
@@ -256,11 +417,12 @@ export default function InventoryPage() {
             <table className="w-full text-left text-sm whitespace-nowrap">
               <thead className="bg-slate-50 text-xs uppercase font-bold text-slate-500 border-b border-gray-100">
                 <tr>
+                  <th className="px-3 py-3.5 w-12"></th>
                   <th className="px-5 py-3.5">Item Name</th>
-                  <th className="px-5 py-3.5">Category</th>
                   <th className="px-5 py-3.5">Status</th>
                   <th className="px-5 py-3.5">Selling Price</th>
                   {isOwner && <th className="px-5 py-3.5">Cost Price</th>}
+                  <th className="px-5 py-3.5">Category</th>
                   {isOwner && <th className="px-5 py-3.5 text-right">Actions</th>}
                 </tr>
               </thead>
@@ -268,28 +430,38 @@ export default function InventoryPage() {
                 {loading ? (
                   [...Array(5)].map((_, i) => (
                     <tr key={i} className="animate-pulse">
+                      <td className="px-3 py-4"><div className="h-8 bg-gray-200 rounded-lg w-8"></div></td>
                       <td className="px-5 py-4"><div className="h-4 bg-gray-200 rounded w-32"></div></td>
-                      <td className="px-5 py-4"><div className="h-4 bg-gray-200 rounded w-24"></div></td>
                       <td className="px-5 py-4"><div className="h-6 bg-gray-200 rounded-full w-28"></div></td>
                       <td className="px-5 py-4"><div className="h-4 bg-gray-200 rounded w-20"></div></td>
                       {isOwner && <td className="px-5 py-4"><div className="h-4 bg-gray-200 rounded w-20"></div></td>}
+                      <td className="px-5 py-4"><div className="h-4 bg-gray-200 rounded w-24"></div></td>
                       {isOwner && <td className="px-5 py-4"></td>}
                     </tr>
                   ))
                 ) : filteredItems.length === 0 ? (
                   <tr>
-                    <td colSpan={isOwner ? 6 : 4} className="px-6 py-12 text-center text-gray-400 text-sm">
+                    <td colSpan={isOwner ? 7 : 5} className="px-6 py-12 text-center text-gray-400 text-sm">
                       No items found.
                     </td>
                   </tr>
                 ) : (
                   filteredItems.map(item => (
                     <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="px-3 py-4">
+                        <button
+                          onClick={() => openRestockModal(item)}
+                          title="Quick restock"
+                          className="inline-flex items-center justify-center p-1.5 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors"
+                        >
+                          <PackagePlus size={16} />
+                        </button>
+                      </td>
                       <td className="px-5 py-4 font-semibold text-slate-900 max-w-[200px] truncate">{item.name}</td>
-                      <td className="px-5 py-4 font-medium text-slate-600">{categories.find(c => c.id === item.categoryId)?.name || 'Unknown'}</td>
                       <td className="px-5 py-4">{renderBadge(item.quantity, item.minThreshold, item.unit)}</td>
                       <td className="px-5 py-4 font-semibold text-slate-900 font-mono">{formatGHC(item.sellingPrice)}</td>
                       {isOwner && <td className="px-5 py-4 text-slate-500 font-mono">{formatGHC(item.costPrice)}</td>}
+                      <td className="px-5 py-4 font-medium text-slate-600">{categories.find(c => c.id === item.categoryId)?.name || 'Unknown'}</td>
                       {isOwner && (
                         <td className="px-5 py-4">
                           <div className="flex justify-end gap-1">
@@ -367,6 +539,137 @@ export default function InventoryPage() {
                   <button type="button" onClick={closeModals} className="px-5 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors">Cancel</button>
                   <button type="submit" className="px-5 py-2.5 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-all shadow-md shadow-blue-600/20">
                     {isAddModalOpen ? 'Create Item' : 'Save Changes'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Restock Modal */}
+        {isRestockModalOpen && itemToRestock && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+            <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-xl border border-gray-100">
+              <div className="flex justify-between items-center p-5 border-b border-gray-100 bg-slate-50/50">
+                <h3 className="text-lg font-bold text-slate-900">Quick Restock</h3>
+                <button onClick={closeModals} className="text-gray-400 hover:text-gray-600 p-1 rounded-lg hover:bg-gray-100"><X size={20} /></button>
+              </div>
+              <form onSubmit={handleRestock} className="p-5 space-y-4">
+                <p className="text-sm text-slate-600">
+                  {restockForm.mode === 'existing' ? (
+                    <>Add stock for <span className="font-semibold text-slate-900">{itemToRestock.name}</span> (currently {itemToRestock.quantity} {itemToRestock.unit})</>
+                  ) : (
+                    <>Create a new catalog entry based on <span className="font-semibold text-slate-900">{itemToRestock.name}</span></>
+                  )}
+                </p>
+
+                <div className="rounded-2xl border-2 border-emerald-200 bg-emerald-50/50 p-4">
+                  <label className="block text-xs font-bold text-emerald-800 uppercase tracking-wider mb-2 text-center">Quantity to add</label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    name="quantity"
+                    value={restockForm.quantity}
+                    onChange={handleRestockFormChange}
+                    className="w-full px-4 py-4 bg-white border-2 border-emerald-300 rounded-xl text-4xl font-bold text-center text-slate-900 focus:ring-4 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none transition-all font-mono"
+                  />
+                  <p className="text-xs text-emerald-700 text-center mt-2 font-medium">{itemToRestock.unit}</p>
+                </div>
+
+                <div className="flex rounded-xl border border-slate-200 p-1 bg-slate-50">
+                  <button
+                    type="button"
+                    onClick={() => setRestockForm(prev => ({ ...prev, mode: 'existing' }))}
+                    className={`flex-1 px-3 py-2 text-xs font-bold rounded-lg transition-colors ${restockForm.mode === 'existing' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+                  >
+                    Update Existing
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRestockForm(prev => ({ ...prev, mode: 'new', newItemName: prev.newItemName || itemToRestock.name }))}
+                    className={`flex-1 px-3 py-2 text-xs font-bold rounded-lg transition-colors ${restockForm.mode === 'new' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+                  >
+                    Record as New Item
+                  </button>
+                </div>
+
+                {restockForm.mode === 'new' && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">New Item Name</label>
+                    <input
+                      type="text"
+                      required
+                      name="newItemName"
+                      value={restockForm.newItemName}
+                      onChange={handleRestockFormChange}
+                      placeholder="e.g. PVC Conduit Pipe 20mm (Batch B)"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Supplier</label>
+                  <select
+                    required
+                    name="supplierId"
+                    value={restockForm.supplierId}
+                    onChange={handleRestockFormChange}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none transition-all"
+                  >
+                    <option value="" disabled>Select supplier...</option>
+                    {suppliers.map(s => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Cost Price (GH₵)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      required
+                      name="costPrice"
+                      value={restockForm.costPrice}
+                      onChange={handleRestockFormChange}
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none transition-all font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">Selling Price (GH₵)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      required
+                      name="sellingPrice"
+                      value={restockForm.sellingPrice}
+                      onChange={handleRestockFormChange}
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none transition-all font-mono"
+                    />
+                  </div>
+                </div>
+
+                {restockForm.mode === 'existing' && !isOwner && (
+                  <p className="text-xs text-slate-500">Price changes on existing items can only be saved by the owner.</p>
+                )}
+
+                <div className="flex justify-end gap-3 pt-2">
+                  <button type="button" onClick={closeModals} className="px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors">Cancel</button>
+                  <button
+                    type="submit"
+                    disabled={restockSubmitting}
+                    className={`px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60 rounded-xl transition-all shadow-md ${restockForm.mode === 'new' ? 'bg-blue-600 hover:bg-blue-700 shadow-blue-600/20' : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/20'}`}
+                  >
+                    {restockSubmitting
+                      ? 'Saving...'
+                      : restockForm.mode === 'new'
+                        ? 'Create & Restock'
+                        : 'Restock'}
                   </button>
                 </div>
               </form>

@@ -5,7 +5,18 @@ import AppShell from '@/components/AppShell';
 import { useSession } from 'next-auth/react';
 import { Plus, Trash2, X, PlusCircle } from 'lucide-react';
 
-const formatGHC = (amount: number) => `GH₵ ${amount.toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const formatGHC = (amount: number | undefined | null) =>
+  `GH₵ ${(amount ?? 0).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+type StockInRecord = {
+  id: string;
+  referenceNumber: string;
+  supplier: { name: string };
+  receivedDate?: string;
+  createdAt?: string;
+  totalCost?: number;
+  items?: unknown[];
+};
 
 type Delivery = {
   id: string;
@@ -15,6 +26,16 @@ type Delivery = {
   lines: number;
   totalAmount: number;
 };
+
+const mapDeliveries = (records: StockInRecord[]): Delivery[] =>
+  records.map(r => ({
+    id: r.id,
+    referenceNumber: r.referenceNumber,
+    supplier: r.supplier,
+    date: r.receivedDate || r.createdAt || new Date().toISOString(),
+    lines: r.items?.length ?? 0,
+    totalAmount: r.totalCost ?? 0,
+  }));
 
 type Item = {
   id: string;
@@ -55,7 +76,7 @@ export default function StockInPage() {
         fetch('/api/items'),
         fetch('/api/suppliers')
       ]);
-      if (dRes.ok) setDeliveries(await dRes.json());
+      if (dRes.ok) setDeliveries(mapDeliveries(await dRes.json()));
       if (iRes.ok) setItems(await iRes.json());
       if (sRes.ok) setSuppliers(await sRes.json());
     } catch (e) {
@@ -75,7 +96,7 @@ export default function StockInPage() {
           fetch('/api/suppliers')
         ]);
         if (!ignore) {
-          if (dRes.ok) setDeliveries(await dRes.json());
+          if (dRes.ok) setDeliveries(mapDeliveries(await dRes.json()));
           if (iRes.ok) setItems(await iRes.json());
           if (sRes.ok) setSuppliers(await sRes.json());
         }
