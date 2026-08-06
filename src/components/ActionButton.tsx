@@ -25,7 +25,7 @@ export default function ActionButton({
     if (disabled || loading || lockRef.current) return;
     if (!onClick) return;
 
-    const result = onClick(e);
+    const result = onClick(e) as unknown;
     if (result && typeof (result as Promise<unknown>).then === 'function') {
       lockRef.current = true;
       setInternalLoading(true);
