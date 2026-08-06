@@ -3,6 +3,114 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { NextResponse } from 'next/server';
 
+function computeAmountOwed(
+  orders: { status: string; items: { quantityOrdered: number; quantityReceived: number; unitCost: number }[] }[]
+) {
+  return orders
+    .filter(o => o.status === 'PENDING' || o.status === 'PARTIALLY_RECEIVED')
+    .reduce((sum, order) => {
+      const remaining = order.items.reduce(
+        (s, line) => s + (line.quantityOrdered - line.quantityReceived) * line.unitCost,
+        0
+      );
+      return sum + remaining;
+    }, 0);
+}
+
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const { id } = await params;
+    const session = await getServerSession(authOptions);
+    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const supplier = await prisma.supplier.findUnique({
+      where: { id },
+      include: {
+        orders: {
+          orderBy: { createdAt: 'desc' },
+          include: { items: { include: { item: true } }, createdBy: true },
+        },
+        stockIns: {
+          orderBy: { receivedDate: 'desc' },
+          include: { items: { include: { item: true } }, createdBy: true },
+        },
+        items: { select: { id: true, name: true, quantity: true, unit: true, costPrice: true } },
+        _count: { select: { orders: true, stockIns: true, items: true } },
+      },
+    });
+
+    if (!supplier) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+
+    const orderDebt = computeAmountOwed(supplier.orders);
+    const amountOwed = Math.max(0, (supplier.balanceOwed ?? 0) + orderDebt);
+    const totalPurchased = supplier.stockIns.reduce((s, si) => s + si.totalCost, 0);
+
+    const paymentLogs = await prisma.activityLog.findMany({
+      where: {
+        action: 'SUPPLIER_PAYMENT' as const,
+        details: { contains: supplier.name },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+      include: { user: true },
+    }).catch(() => [] as Awaited<ReturnType<typeof prisma.activityLog.findMany>>);
+
+    const activity = [
+      ...paymentLogs.map(p => {
+        const match = p.details.match(/GH₵ ([\d,.]+)/);
+        const paid = match ? parseFloat(match[1].replace(/,/g, '')) : 0;
+        return {
+          id: p.id,
+          type: 'PAYMENT' as const,
+          action: 'SUPPLIER_PAYMENT',
+          title: 'Debt Payment',
+          details: p.details,
+          amount: paid,
+          date: p.createdAt.toISOString(),
+          status: 'PAID',
+        };
+      }),
+      ...supplier.orders.map(o => ({
+        id: o.id,
+        type: 'ORDER' as const,
+        action: o.status === 'CANCELLED' ? 'ORDER_CANCELLED' : o.status === 'RECEIVED' ? 'ORDER_RECEIVED' : 'ORDER_CREATED',
+        title: `Order ${o.orderNumber}`,
+        details: `${o.items.length} line(s) · ${o.status.replace(/_/g, ' ')}`,
+        amount: o.totalCost,
+        date: o.orderDate,
+        status: o.status,
+      })),
+      ...supplier.stockIns.map(si => ({
+        id: si.id,
+        type: 'STOCK_IN' as const,
+        action: 'STOCK_IN',
+        title: `Delivery ${si.referenceNumber}`,
+        details: si.notes || `${si.items.length} item(s) received`,
+        amount: si.totalCost,
+        date: si.receivedDate,
+        status: 'RECEIVED',
+      })),
+    ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+
+    const { orders, stockIns, items, _count, ...info } = supplier;
+
+    return NextResponse.json({
+      ...info,
+      amountOwed,
+      totalPurchased,
+      openOrders: orders.filter(o => o.status === 'PENDING' || o.status === 'PARTIALLY_RECEIVED').length,
+      counts: _count,
+      linkedItems: items,
+      orders,
+      stockIns,
+      activity,
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'An error occurred';
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
@@ -11,10 +119,18 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if ((session.user as any).role !== 'OWNER') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
     const body = await req.json();
-    
+    const { name, contactPerson, phone, email, address, balanceOwed } = body;
+
     const supplier = await prisma.supplier.update({
       where: { id },
-      data: body
+      data: {
+        ...(name !== undefined && { name }),
+        ...(contactPerson !== undefined && { contactPerson }),
+        ...(phone !== undefined && { phone }),
+        ...(email !== undefined && { email }),
+        ...(address !== undefined && { address }),
+        ...(balanceOwed !== undefined && { balanceOwed: Number(balanceOwed) }),
+      },
     });
 
     await prisma.activityLog.create({

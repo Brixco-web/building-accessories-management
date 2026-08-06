@@ -4,17 +4,17 @@ import { useState } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Lock, User, Boxes } from "lucide-react";
+import { useAsyncAction } from "@/hooks/useAsyncAction";
+import ActionButton from "@/components/ActionButton";
 
 export default function LoginPage() {
   const router = useRouter();
   const [form, setForm] = useState({ username: "", password: "", remember: false });
   const [showPassword, setShowPassword] = useState(false);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const { run: handleSubmit, loading } = useAsyncAction(async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setError("");
 
     const result = await signIn("credentials", {
@@ -23,15 +23,13 @@ export default function LoginPage() {
       redirect: false,
     });
 
-    setLoading(false);
-
     if (result?.error) {
       setError("Invalid username or password. Please try again.");
     } else {
       router.push("/");
       router.refresh();
     }
-  };
+  });
 
   return (
     <div className="min-h-screen flex bg-white relative">
@@ -198,23 +196,14 @@ export default function LoginPage() {
             )}
 
             {/* Submit Button */}
-            <button
+            <ActionButton
               type="submit"
-              disabled={loading}
-              className="login-btn w-full text-white font-bold py-3.5 rounded-xl text-sm sm:text-base transition-all flex items-center justify-center gap-2 shadow-lg shadow-amber-600/20"
+              loading={loading}
+              loadingText="Signing In..."
+              className="login-btn w-full text-white font-bold py-3.5 rounded-xl text-sm sm:text-base transition-all flex items-center justify-center gap-2 shadow-lg shadow-amber-600/20 disabled:opacity-70"
             >
-              {loading ? (
-                <>
-                  <svg className="animate-spin h-5 w-5 text-white" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                  </svg>
-                  Signing In...
-                </>
-              ) : (
-                "Sign In to Dashboard"
-              )}
-            </button>
+              Sign In to Dashboard
+            </ActionButton>
           </form>
 
           <div className="login-divider text-center" style={{ marginTop: "2.5rem", paddingTop: "1.5rem" }}>

@@ -24,11 +24,22 @@ enum ActionType {
   SUPPLIER_CREATED
   SUPPLIER_EDITED
   SUPPLIER_DELETED
+  SUPPLIER_PAYMENT
   USER_LOGIN
   USER_CREATED
   USER_DELETED
   STOCK_IN_DELETED
   STOCK_OUT_DELETED
+  ORDER_CREATED
+  ORDER_RECEIVED
+  ORDER_CANCELLED
+}
+
+enum OrderStatus {
+  PENDING
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
 }
 
 model User {
@@ -40,6 +51,7 @@ model User {
   role         Role          @default(STAFF)
   stockIns     StockIn[]
   stockOuts    StockOut[]
+  orders       Order[]
   activityLogs ActivityLog[]
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
@@ -58,6 +70,8 @@ model Item {
   name         String
   categoryId   String
   category     Category      @relation(fields: [categoryId], references: [id])
+  supplierId   String?
+  supplier     Supplier?     @relation(fields: [supplierId], references: [id])
   unit         String        @default("pcs")
   costPrice    Float         @default(0.0)
   sellingPrice Float         @default(0.0)
@@ -66,8 +80,11 @@ model Item {
   location     String?
   stockInItems StockInItem[]
   stockOuts    StockOut[]
+  orderItems   OrderItem[]
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
+
+  @@index([supplierId])
 }
 
 model Supplier {
@@ -77,7 +94,10 @@ model Supplier {
   phone         String?
   email         String?
   address       String?
+  balanceOwed   Float     @default(0.0)
+  items         Item[]
   stockIns      StockIn[]
+  orders        Order[]
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 }
@@ -87,6 +107,8 @@ model StockIn {
   referenceNumber String        @unique
   supplierId      String
   supplier        Supplier      @relation(fields: [supplierId], references: [id])
+  orderId         String?
+  order           Order?        @relation(fields: [orderId], references: [id])
   receivedDate    DateTime      @default(now())
   notes           String?
   totalCost       Float         @default(0.0)
@@ -95,6 +117,41 @@ model StockIn {
   items           StockInItem[]
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
+
+  @@index([orderId])
+}
+
+model Order {
+  id              String      @id @default(uuid())
+  orderNumber     String      @unique
+  supplierId      String
+  supplier        Supplier    @relation(fields: [supplierId], references: [id])
+  orderDate       DateTime    @default(now())
+  expectedDate    DateTime?
+  status          OrderStatus @default(PENDING)
+  notes           String?
+  totalCost       Float       @default(0.0)
+  createdByUserId String?
+  createdBy       User?       @relation(fields: [createdByUserId], references: [id])
+  items           OrderItem[]
+  stockIns        StockIn[]
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@index([supplierId])
+  @@index([status])
+}
+
+model OrderItem {
+  id               String @id @default(uuid())
+  orderId          String
+  order            Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  itemId           String
+  item             Item   @relation(fields: [itemId], references: [id])
+  quantityOrdered  Int
+  quantityReceived Int    @default(0)
+  unitCost         Float
+  totalCost        Float
 }
 
 model StockInItem {

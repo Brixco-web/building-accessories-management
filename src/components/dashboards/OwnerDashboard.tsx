@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Package, TrendingUp, Truck, ShoppingCart, AlertTriangle } from "lucide-react";
+import Link from "next/link";
+import { Package, TrendingUp, Truck, ShoppingCart, AlertTriangle, X } from "lucide-react";
 
 interface DashboardData {
   totalItems: number;
@@ -11,8 +12,8 @@ interface DashboardData {
   previousMonthStockIn: number;
   currentMonthSales: number;
   previousMonthSales: number;
-  lowStockItems: { id: string; name: string; quantity: number; minThreshold: number }[];
-  recentStockIns: { id: string; referenceNumber: string; supplier: { name: string }; receivedDate: string; totalCost: number; items: unknown[] }[];
+  lowStockItems: { id: string; name: string; quantity: number; minThreshold: number; unit: string }[];
+  recentStockIns: { id: string; referenceNumber: string; supplier: { name: string }; receivedDate: string; totalCost: number; itemCount: number }[];
 }
 
 function GlowBar({ value, max, color }: { value: number; max: number; color: "green" | "amber" }) {
@@ -55,6 +56,8 @@ const fmtDate = (d: string) => new Date(d).toLocaleDateString("en-GB", { day: "2
 export default function OwnerDashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showLowStockModal, setShowLowStockModal] = useState(false);
+  const [hoverLowStock, setHoverLowStock] = useState(false);
 
   useEffect(() => {
     fetch("/api/dashboard")
@@ -161,11 +164,45 @@ export default function OwnerDashboard() {
             {loading ? (
               <div className="h-6 bg-gray-100 rounded animate-pulse" />
             ) : (data?.lowStockItems?.length ?? 0) > 0 ? (
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 text-rose-500 flex-shrink-0" />
-                <span className="text-xs text-rose-600 font-semibold">
-                  {data!.lowStockItems.length} item{data!.lowStockItems.length > 1 ? "s" : ""} running low — reorder soon
-                </span>
+              <div
+                className="relative"
+                onMouseEnter={() => setHoverLowStock(true)}
+                onMouseLeave={() => setHoverLowStock(false)}
+              >
+                {hoverLowStock && (
+                  <div className="absolute bottom-full left-0 right-0 mb-2 z-20 bg-white border border-rose-200 rounded-xl shadow-lg p-3 max-h-52 overflow-y-auto">
+                    <p className="text-[10px] font-bold text-rose-600 uppercase tracking-wider mb-2">
+                      Items running low
+                    </p>
+                    <ul className="space-y-1.5">
+                      {data!.lowStockItems.map((item) => (
+                        <li key={item.id} className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-medium text-slate-800 truncate">{item.name}</span>
+                          <span
+                            className={`shrink-0 font-mono font-semibold ${
+                              item.quantity === 0 ? "text-rose-600" : "text-amber-600"
+                            }`}
+                          >
+                            {item.quantity} / {item.minThreshold} {item.unit}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-[10px] text-slate-400 mt-2 pt-2 border-t border-gray-100">
+                      Click for full details
+                    </p>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowLowStockModal(true)}
+                  className="flex items-center gap-2 w-full text-left rounded-xl px-3 py-2 -mx-1 border border-transparent hover:border-rose-200 hover:bg-rose-50 hover:shadow-sm cursor-pointer transition-all group"
+                >
+                  <AlertTriangle className="h-4 w-4 text-rose-500 flex-shrink-0 group-hover:scale-110 transition-transform" />
+                  <span className="text-xs text-rose-600 font-semibold group-hover:text-rose-700 group-hover:underline underline-offset-2">
+                    {data!.lowStockItems.length} item{data!.lowStockItems.length > 1 ? "s" : ""} running low — hover or click to view
+                  </span>
+                </button>
               </div>
             ) : (
               <div className="flex items-center gap-2">
@@ -176,6 +213,89 @@ export default function OwnerDashboard() {
           </div>
         </div>
       </div>
+
+      {showLowStockModal && (data?.lowStockItems?.length ?? 0) > 0 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl w-full max-w-lg max-h-[85vh] overflow-hidden shadow-2xl border border-gray-100 flex flex-col">
+            <div className="flex justify-between items-center p-5 border-b border-gray-100">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                  <AlertTriangle className="h-5 w-5 text-rose-500" />
+                  Low Stock Items
+                </h2>
+                <p className="text-sm text-slate-500 mt-0.5">
+                  {data.lowStockItems.length} item{data.lowStockItems.length !== 1 ? "s" : ""} at or below minimum threshold
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLowStockModal(false)}
+                className="text-gray-400 hover:text-gray-600 p-1 rounded-lg hover:bg-gray-100 transition-colors"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto flex-1">
+              <table className="w-full text-sm">
+                <thead className="bg-gray-50 sticky top-0">
+                  <tr className="text-left text-xs uppercase font-semibold text-slate-500">
+                    <th className="px-5 py-3">Item</th>
+                    <th className="px-5 py-3 text-center">In Stock</th>
+                    <th className="px-5 py-3 text-center">Min Level</th>
+                    <th className="px-5 py-3 text-right">Short By</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-50">
+                  {data.lowStockItems.map((item) => {
+                    const shortBy = Math.max(item.minThreshold - item.quantity, 0);
+                    const isOut = item.quantity === 0;
+                    return (
+                      <tr key={item.id} className="hover:bg-rose-50/30 transition-colors">
+                        <td className="px-5 py-3 font-semibold text-slate-900">{item.name}</td>
+                        <td className="px-5 py-3 text-center">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold ${
+                              isOut
+                                ? "bg-rose-100 text-rose-700"
+                                : "bg-amber-100 text-amber-700"
+                            }`}
+                          >
+                            {item.quantity} {item.unit}
+                          </span>
+                        </td>
+                        <td className="px-5 py-3 text-center text-slate-600 font-mono">
+                          {item.minThreshold} {item.unit}
+                        </td>
+                        <td className="px-5 py-3 text-right font-mono font-semibold text-rose-600">
+                          {shortBy > 0 ? `${shortBy} ${item.unit}` : "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="p-5 border-t border-gray-100 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setShowLowStockModal(false)}
+                className="px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"
+              >
+                Close
+              </button>
+              <Link
+                href="/inventory"
+                onClick={() => setShowLowStockModal(false)}
+                className="px-4 py-2.5 text-sm font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-colors"
+              >
+                Go to Inventory
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Recent Deliveries Table */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
@@ -212,7 +332,7 @@ export default function OwnerDashboard() {
                     <td className="px-5 py-3 font-mono font-medium text-slate-700">{s.referenceNumber}</td>
                     <td className="px-5 py-3 text-slate-600">{s.supplier.name}</td>
                     <td className="px-5 py-3 text-slate-500">{fmtDate(s.receivedDate)}</td>
-                    <td className="px-5 py-3 text-slate-600">{s.items.length} line{s.items.length !== 1 ? "s" : ""}</td>
+                    <td className="px-5 py-3 text-slate-600">{s.itemCount} line{s.itemCount !== 1 ? "s" : ""}</td>
                     <td className="px-5 py-3 font-mono font-semibold text-slate-900 text-right">{fmt(s.totalCost)}</td>
                   </tr>
                 ))}

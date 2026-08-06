@@ -55,15 +55,15 @@ export default function StaffDashboard() {
         </Link>
 
         <Link
-          href="/stock-in"
+          href="/orders"
           className="group bg-white hover:bg-slate-50 border border-gray-200 text-slate-900 rounded-2xl p-6 flex items-center gap-4 transition-all shadow-sm hover:shadow-md"
         >
           <div className="bg-slate-100 group-hover:bg-slate-200 p-3 rounded-xl transition-colors">
             <PackagePlus className="h-6 w-6 text-slate-700" />
           </div>
           <div>
-            <p className="font-bold text-base text-slate-900">Record Delivery</p>
-            <p className="text-slate-500 text-sm mt-0.5">Log incoming supplier stock</p>
+            <p className="font-bold text-base text-slate-900">Place Order</p>
+            <p className="text-slate-500 text-sm mt-0.5">Track stock ordered from suppliers</p>
           </div>
         </Link>
       </div>
