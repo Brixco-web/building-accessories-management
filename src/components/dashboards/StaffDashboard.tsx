@@ -8,7 +8,7 @@ import Link from "next/link";
 interface DashboardData {
   totalItems: number;
   lowStockItems: { id: string; name: string; quantity: number; minThreshold: number }[];
-  recentStockOuts: { id: string; item: { name: string }; quantity: number; totalAmount: number; dispatchedAt: string }[];
+  recentStockOuts: { id: string; item?: { name: string }; quantity: number; totalAmount: number; dispatchedAt: string }[];
 }
 
 const fmt = (n: number) =>
@@ -22,7 +22,7 @@ export default function StaffDashboard() {
 
   useEffect(() => {
     fetch("/api/dashboard")
-      .then((r) => r.json())
+      .then((r) => (r.ok ? r.json() : null))
       .then((d) => { setData(d); setLoading(false); })
       .catch(() => setLoading(false));
   }, []);
@@ -30,6 +30,8 @@ export default function StaffDashboard() {
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good Morning" : hour < 17 ? "Good Afternoon" : "Good Evening";
   const firstName = fullName.split(" ")[0];
+
+  const recentStockOuts = data?.recentStockOuts ?? [];
 
   return (
     <div>
@@ -122,7 +124,7 @@ export default function StaffDashboard() {
                 <div key={i} className="h-8 bg-gray-100 rounded animate-pulse" />
               ))}
             </div>
-          ) : (data?.recentStockOuts ?? []).length === 0 ? (
+          ) : recentStockOuts.length === 0 ? (
             <div className="py-12 text-center">
               <ShoppingCart className="h-8 w-8 text-gray-300 mx-auto mb-2" />
               <p className="text-sm text-gray-400">No sales recorded yet</p>
@@ -137,11 +139,11 @@ export default function StaffDashboard() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
-                {data!.recentStockOuts.map((s) => (
+                {recentStockOuts.map((s) => (
                   <tr key={s.id} className="hover:bg-gray-50 transition-colors">
-                    <td className="px-5 py-3 text-slate-700 font-medium">{s.item.name}</td>
+                    <td className="px-5 py-3 text-slate-700 font-medium">{s.item?.name || "Unknown Item"}</td>
                     <td className="px-5 py-3 text-slate-500">{s.quantity} pcs</td>
-                    <td className="px-5 py-3 font-mono font-semibold text-slate-900 text-right">{fmt(s.totalAmount)}</td>
+                    <td className="px-5 py-3 font-mono font-semibold text-slate-900 text-right">{fmt(s.totalAmount || 0)}</td>
                   </tr>
                 ))}
               </tbody>

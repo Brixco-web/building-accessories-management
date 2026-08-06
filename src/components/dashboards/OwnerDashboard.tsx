@@ -12,7 +12,7 @@ interface DashboardData {
   currentMonthSales: number;
   previousMonthSales: number;
   lowStockItems: { id: string; name: string; quantity: number; minThreshold: number }[];
-  recentStockIns: { id: string; referenceNumber: string; supplier: { name: string }; receivedDate: string; totalCost: number; items: unknown[] }[];
+  recentStockIns: { id: string; referenceNumber: string; supplier?: { name: string }; receivedDate: string; totalCost: number; _count?: { items: number }; items?: unknown[] }[];
 }
 
 function GlowBar({ value, max, color }: { value: number; max: number; color: "green" | "amber" }) {
@@ -21,14 +21,10 @@ function GlowBar({ value, max, color }: { value: number; max: number; color: "gr
     green: {
       bar: "bg-emerald-500",
       glow: "shadow-[0_0_10px_2px_rgba(16,185,129,0.5)]",
-      text: "text-emerald-600",
-      bg: "bg-emerald-50",
     },
     amber: {
       bar: "bg-amber-500",
       glow: "shadow-[0_0_10px_2px_rgba(245,158,11,0.5)]",
-      text: "text-amber-600",
-      bg: "bg-amber-50",
     },
   };
   const c = colors[color];
@@ -50,7 +46,14 @@ function SkeletonCard() {
 const fmt = (n: number) =>
   `GH₵ ${n.toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-const fmtDate = (d: string) => new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+const fmtDate = (d: string) => {
+  if (!d) return "-";
+  try {
+    return new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  } catch {
+    return "-";
+  }
+};
 
 export default function OwnerDashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
@@ -58,8 +61,11 @@ export default function OwnerDashboard() {
 
   useEffect(() => {
     fetch("/api/dashboard")
-      .then((r) => r.json())
-      .then((d) => { setData(d); setLoading(false); })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        setData(d);
+        setLoading(false);
+      })
       .catch(() => setLoading(false));
   }, []);
 
@@ -67,7 +73,6 @@ export default function OwnerDashboard() {
   const monthName = now.toLocaleString("default", { month: "long" });
   const year = now.getFullYear();
 
-  // Progress bar max: use last month as baseline, fallback to current
   const stockInMax = Math.max(data?.previousMonthStockIn ?? 0, data?.currentMonthStockIn ?? 1);
   const salesMax = Math.max(data?.previousMonthSales ?? 0, data?.currentMonthSales ?? 1);
   const stockInPct = stockInMax > 0 ? Math.round(((data?.currentMonthStockIn ?? 0) / stockInMax) * 100) : 0;
@@ -99,6 +104,8 @@ export default function OwnerDashboard() {
       color: "bg-blue-50 text-blue-700",
     },
   ];
+
+  const recentStockIns = data?.recentStockIns ?? [];
 
   return (
     <div>
@@ -190,7 +197,7 @@ export default function OwnerDashboard() {
                 <div key={i} className="h-8 bg-gray-100 rounded animate-pulse" />
               ))}
             </div>
-          ) : (data?.recentStockIns ?? []).length === 0 ? (
+          ) : recentStockIns.length === 0 ? (
             <div className="py-12 text-center">
               <Package className="h-8 w-8 text-gray-300 mx-auto mb-2" />
               <p className="text-sm text-gray-400">No deliveries recorded yet</p>
@@ -207,15 +214,18 @@ export default function OwnerDashboard() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
-                {data!.recentStockIns.map((s) => (
-                  <tr key={s.id} className="hover:bg-gray-50 transition-colors">
-                    <td className="px-5 py-3 font-mono font-medium text-slate-700">{s.referenceNumber}</td>
-                    <td className="px-5 py-3 text-slate-600">{s.supplier.name}</td>
-                    <td className="px-5 py-3 text-slate-500">{fmtDate(s.receivedDate)}</td>
-                    <td className="px-5 py-3 text-slate-600">{s.items.length} line{s.items.length !== 1 ? "s" : ""}</td>
-                    <td className="px-5 py-3 font-mono font-semibold text-slate-900 text-right">{fmt(s.totalCost)}</td>
-                  </tr>
-                ))}
+                {recentStockIns.map((s) => {
+                  const lineCount = s._count?.items ?? (Array.isArray(s.items) ? s.items.length : 0);
+                  return (
+                    <tr key={s.id} className="hover:bg-gray-50 transition-colors">
+                      <td className="px-5 py-3 font-mono font-medium text-slate-700">{s.referenceNumber}</td>
+                      <td className="px-5 py-3 text-slate-600">{s.supplier?.name || "Unknown"}</td>
+                      <td className="px-5 py-3 text-slate-500">{fmtDate(s.receivedDate)}</td>
+                      <td className="px-5 py-3 text-slate-600">{lineCount} line{lineCount !== 1 ? "s" : ""}</td>
+                      <td className="px-5 py-3 font-mono font-semibold text-slate-900 text-right">{fmt(s.totalCost || 0)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
