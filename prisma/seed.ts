@@ -76,7 +76,7 @@ async function main() {
       email: "kwame@apexwholesale.com",
       address: "Suame Magazine, Kumasi",
     },
-  }).catch(() => prisma.supplier.findFirst({ where: { name: "Apex Hardware Wholesale" } })) as any;
+  }).catch(() => prisma.supplier.findFirst({ where: { name: "Apex Hardware Wholesale" } })) as unknown;
 
   const supplier2 = await prisma.supplier.create({
     data: {
@@ -86,7 +86,7 @@ async function main() {
       email: "ama@buildright.gh",
       address: "Tema Industrial Area, Accra",
     },
-  }).catch(() => prisma.supplier.findFirst({ where: { name: "BuildRight Supplies Ghana" } })) as any;
+  }).catch(() => prisma.supplier.findFirst({ where: { name: "BuildRight Supplies Ghana" } })) as unknown;
 
   // Items
   await prisma.item.upsert({
