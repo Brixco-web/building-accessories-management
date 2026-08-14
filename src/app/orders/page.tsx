@@ -1,12 +1,15 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import AppShell from '@/components/AppShell';
 import NumberInput from '@/components/NumberInput';
 import PaymentModal, { PaymentContext } from '@/components/PaymentModal';
 import ActionButton from '@/components/ActionButton';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { useSession } from 'next-auth/react';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { fetchJson, normalizePaginated, PaginatedResponse } from '@/lib/api/client';
+import { queryKeys, staleTimes } from '@/lib/api/query-keys';
 import { Plus, Trash2, X, PlusCircle, PackageCheck } from 'lucide-react';
 
 const formatGHC = (amount: number | undefined | null) =>
@@ -63,11 +66,47 @@ const statusLabels: Record<Order['status'], string> = {
 export default function OrdersPage() {
   const { data: session } = useSession();
   const isOwner = session?.user?.role === 'OWNER';
+  const queryClient = useQueryClient();
 
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [items, setItems] = useState<Item[]>([]);
-  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data: items = [] } = useQuery({
+    queryKey: queryKeys.items('picker'),
+    queryFn: () => fetchJson<Item[]>('/api/items?mode=picker'),
+    staleTime: staleTimes.itemsPicker,
+  });
+
+  const { data: suppliers = [] } = useQuery({
+    queryKey: queryKeys.suppliers('summary'),
+    queryFn: () => fetchJson<Supplier[]>('/api/suppliers?mode=summary'),
+    staleTime: staleTimes.suppliersSummary,
+  });
+
+  const {
+    data: orderPages,
+    isLoading: ordersLoading,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
+    queryKey: queryKeys.orders,
+    queryFn: async ({ pageParam }) => {
+      const url = pageParam ? `/api/orders?cursor=${pageParam}` : '/api/orders';
+      const payload = await fetchJson<PaginatedResponse<Order> | Order[]>(url);
+      return normalizePaginated(payload);
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: lastPage => (lastPage.hasMore ? lastPage.nextCursor ?? undefined : undefined),
+    staleTime: staleTimes.default,
+  });
+
+  const orders = orderPages?.pages.flatMap(page => page.data) ?? [];
+  const loading = ordersLoading;
+
+  const refreshOrdersData = () => {
+    queryClient.invalidateQueries({ queryKey: queryKeys.orders });
+    queryClient.invalidateQueries({ queryKey: queryKeys.items('picker') });
+    queryClient.invalidateQueries({ queryKey: queryKeys.suppliers('summary') });
+    queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+  };
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isReceiveModalOpen, setIsReceiveModalOpen] = useState(false);
@@ -91,27 +130,6 @@ export default function OrdersPage() {
   });
   const [paymentContext, setPaymentContext] = useState<PaymentContext | null>(null);
 
-  const fetchData = async () => {
-    try {
-      const [oRes, iRes, sRes] = await Promise.all([
-        fetch('/api/orders'),
-        fetch('/api/items'),
-        fetch('/api/suppliers'),
-      ]);
-      if (oRes.ok) setOrders(await oRes.json());
-      if (iRes.ok) setItems(await iRes.json());
-      if (sRes.ok) setSuppliers(await sRes.json());
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchData();
-  }, []);
-
   const handleFormChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
@@ -133,7 +151,7 @@ export default function OrdersPage() {
 
   const openPaymentModal = (ctx: PaymentContext) => {
     if (isOwner) setPaymentContext(ctx);
-    else fetchData();
+    else refreshOrdersData();
   };
 
   const { run: submitOrder, loading: submittingOrder } = useAsyncAction(async (e: React.FormEvent) => {
@@ -162,7 +180,8 @@ export default function OrdersPage() {
         const newSupplier = await sRes.json();
         finalSupplierId = newSupplier.id;
         supplierName = newSupplier.name;
-        await fetchData();
+        queryClient.invalidateQueries({ queryKey: queryKeys.suppliers('summary') });
+        queryClient.invalidateQueries({ queryKey: queryKeys.suppliers('full') });
       } catch {
         alert('Error creating supplier');
         return;
@@ -211,7 +230,7 @@ export default function OrdersPage() {
           context: 'order',
           referenceLabel: `Order ${order.orderNumber}`,
         });
-        if (!isOwner) fetchData();
+        if (!isOwner) refreshOrdersData();
       } else {
         const err = await res.json().catch(() => ({}));
         alert(err.error || 'Failed to place order');
@@ -225,7 +244,7 @@ export default function OrdersPage() {
     if (!confirm('Cancel this order?')) return;
     try {
       const res = await fetch(`/api/orders/${id}`, { method: 'DELETE' });
-      if (res.ok) fetchData();
+      if (res.ok) refreshOrdersData();
       else alert('Failed to cancel order');
     } catch {
       alert('Error cancelling order');
@@ -295,7 +314,7 @@ export default function OrdersPage() {
           referenceLabel: `Received ${receiveForm.referenceNumber} · Order ${orderToReceive.orderNumber}`,
         });
         setOrderToReceive(null);
-        if (!isOwner) fetchData();
+        if (!isOwner) refreshOrdersData();
       } else {
         const err = await res.json().catch(() => ({}));
         alert(err.error || 'Failed to receive order');
@@ -354,7 +373,8 @@ export default function OrdersPage() {
         </div>
 
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="overflow-x-auto">
+          {/* Desktop table */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-sm whitespace-nowrap">
               <thead className="bg-slate-50 text-xs uppercase font-bold text-slate-500 border-b border-gray-100">
                 <tr>
@@ -428,7 +448,79 @@ export default function OrdersPage() {
               </tbody>
             </table>
           </div>
+
+          {/* Mobile panels */}
+          <div className="md:hidden divide-y divide-gray-100">
+            {loading ? (
+              [...Array(3)].map((_, i) => (
+                <div key={i} className="px-4 py-3.5 animate-pulse">
+                  <div className="h-4 bg-gray-200 rounded w-2/3 mb-2"></div>
+                  <div className="h-4 bg-gray-200 rounded w-1/2"></div>
+                </div>
+              ))
+            ) : orders.length === 0 ? (
+              <div className="px-4 py-12 text-center text-gray-400 text-sm">
+                No orders yet. Place an order to track incoming stock.
+              </div>
+            ) : (
+              orders.map(order => (
+                <div key={order.id} className="px-4 py-3.5 hover:bg-slate-50/70 transition-colors">
+                  <div className="flex items-start justify-between gap-2 min-w-0">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900 truncate">{order.orderNumber}</p>
+                      <p className="text-xs text-slate-500 truncate mt-0.5">{order.supplier?.name || 'Unknown'}</p>
+                    </div>
+                    <div className="flex gap-1 shrink-0">
+                      {(order.status === 'PENDING' || order.status === 'PARTIALLY_RECEIVED') && (
+                        <button
+                          onClick={() => openReceiveModal(order)}
+                          className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors"
+                        >
+                          <PackageCheck size={14} /> Receive
+                        </button>
+                      )}
+                      {isOwner && order.status === 'PENDING' && (
+                        <ActionButton
+                          onClick={() => cancelOrder(order.id)}
+                          loading={cancellingOrder}
+                          disabled={cancellingOrder}
+                          className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50"
+                        >
+                          <Trash2 size={15} />
+                        </ActionButton>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 mt-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${statusStyles[order.status]}`}>
+                        {statusLabels[order.status]}
+                      </span>
+                      <span className="text-xs text-slate-500 truncate">
+                        {new Date(order.orderDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+                        {order.items.length > 0 ? ` · ${order.items.length} line${order.items.length !== 1 ? 's' : ''}` : ''}
+                      </span>
+                    </div>
+                    <p className="text-sm font-semibold text-slate-900 font-mono shrink-0">{formatGHC(order.totalCost)}</p>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
         </div>
+
+        {hasNextPage && (
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={() => fetchNextPage()}
+              disabled={isFetchingNextPage}
+              className="px-5 py-2.5 rounded-xl border border-gray-200 bg-white text-sm font-semibold text-slate-700 hover:bg-gray-50 disabled:opacity-50"
+            >
+              {isFetchingNextPage ? 'Loading…' : 'Load more orders'}
+            </button>
+          </div>
+        )}
 
         {/* Place Order Modal */}
         {isModalOpen && (
@@ -622,8 +714,8 @@ export default function OrdersPage() {
       <PaymentModal
         open={!!paymentContext}
         payment={paymentContext}
-        onClose={() => { setPaymentContext(null); fetchData(); }}
-        onComplete={() => fetchData()}
+        onClose={() => { setPaymentContext(null); refreshOrdersData(); }}
+        onComplete={() => refreshOrdersData()}
       />
     </AppShell>
   );

@@ -12,24 +12,47 @@ export async function PATCH(req: Request) {
     const body = await req.json();
     const { currentPassword, newPassword } = body;
 
+    if (!newPassword || String(newPassword).length < 4) {
+      return NextResponse.json({ error: 'New password must be at least 4 characters' }, { status: 400 });
+    }
+
     const user = await prisma.user.findUnique({
-      where: { id: (session.user as any).id }
+      where: { id: session.user.id },
     });
 
     if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 
-    const isMatch = await bcrypt.compare(currentPassword, user.passwordHash);
-    if (!isMatch) return NextResponse.json({ error: 'Invalid current password' }, { status: 400 });
+    if (!user.mustChangePassword) {
+      if (!currentPassword) {
+        return NextResponse.json({ error: 'Current password is required' }, { status: 400 });
+      }
+      const isMatch = await bcrypt.compare(currentPassword, user.passwordHash);
+      if (!isMatch) {
+        return NextResponse.json({ error: 'Invalid current password' }, { status: 400 });
+      }
+    }
 
-    const passwordHash = await bcrypt.hash(newPassword, 12);
+    const passwordHash = await bcrypt.hash(String(newPassword), 12);
 
     await prisma.user.update({
       where: { id: user.id },
-      data: { passwordHash }
+      data: {
+        passwordHash,
+        mustChangePassword: false,
+      },
     });
 
-    return NextResponse.json({ success: true }, { status: 200 });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    await prisma.activityLog.create({
+      data: {
+        action: 'USER_CREATED',
+        details: `${user.username} changed their password`,
+        userId: user.id,
+      },
+    });
+
+    return NextResponse.json({ success: true, mustChangePassword: false });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'An error occurred';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

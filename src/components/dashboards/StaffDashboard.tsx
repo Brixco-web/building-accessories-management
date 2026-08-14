@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
+import { useQuery } from "@tanstack/react-query";
 import { PackagePlus, ShoppingCart, Package, AlertTriangle } from "lucide-react";
 import Link from "next/link";
-
+import { fetchJson } from "@/lib/api/client";
+import { queryKeys, staleTimes } from "@/lib/api/query-keys";
 interface DashboardData {
   totalItems: number;
   lowStockItems: { id: string; name: string; quantity: number; minThreshold: number }[];
@@ -17,16 +18,12 @@ const fmt = (n: number) =>
 export default function StaffDashboard() {
   const { data: session } = useSession();
   const fullName = session?.user?.fullName ?? "there";
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    fetch("/api/dashboard")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { setData(d); setLoading(false); })
-      .catch(() => setLoading(false));
-  }, []);
-
+  const { data, isLoading: loading } = useQuery({
+    queryKey: queryKeys.dashboard,
+    queryFn: () => fetchJson<DashboardData>("/api/dashboard"),
+    staleTime: staleTimes.dashboard,
+  });
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good Morning" : hour < 17 ? "Good Afternoon" : "Good Evening";
   const firstName = fullName.split(" ")[0];
@@ -130,24 +127,40 @@ export default function StaffDashboard() {
               <p className="text-sm text-gray-400">No sales recorded yet</p>
             </div>
           ) : (
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="bg-gray-50">
-                  <th className="px-5 py-3 text-left font-semibold text-slate-600 uppercase tracking-wider">Item</th>
-                  <th className="px-5 py-3 text-left font-semibold text-slate-600 uppercase tracking-wider">Qty</th>
-                  <th className="px-5 py-3 text-right font-semibold text-slate-600 uppercase tracking-wider">Amount</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50">
-                {recentStockOuts.map((s) => (
-                  <tr key={s.id} className="hover:bg-gray-50 transition-colors">
-                    <td className="px-5 py-3 text-slate-700 font-medium">{s.item?.name || "Unknown Item"}</td>
-                    <td className="px-5 py-3 text-slate-500">{s.quantity} pcs</td>
-                    <td className="px-5 py-3 font-mono font-semibold text-slate-900 text-right">{fmt(s.totalAmount || 0)}</td>
+            <>
+              {/* Desktop table */}
+              <table className="hidden md:table w-full text-xs">
+                <thead>
+                  <tr className="bg-gray-50">
+                    <th className="px-5 py-3 text-left font-semibold text-slate-600 uppercase tracking-wider">Item</th>
+                    <th className="px-5 py-3 text-left font-semibold text-slate-600 uppercase tracking-wider">Qty</th>
+                    <th className="px-5 py-3 text-right font-semibold text-slate-600 uppercase tracking-wider">Amount</th>
                   </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-50">
+                  {recentStockOuts.map((s) => (
+                    <tr key={s.id} className="hover:bg-gray-50 transition-colors">
+                      <td className="px-5 py-3 text-slate-700 font-medium">{s.item?.name || "Unknown Item"}</td>
+                      <td className="px-5 py-3 text-slate-500">{s.quantity} pcs</td>
+                      <td className="px-5 py-3 font-mono font-semibold text-slate-900 text-right">{fmt(s.totalAmount || 0)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              {/* Mobile panels */}
+              <div className="md:hidden divide-y divide-gray-50">
+                {recentStockOuts.map((s) => (
+                  <div key={s.id} className="px-4 py-3 hover:bg-gray-50 transition-colors">
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <p className="font-medium text-slate-700 truncate">{s.item?.name || "Unknown Item"}</p>
+                      <p className="font-mono font-semibold text-slate-900 text-sm shrink-0">{fmt(s.totalAmount || 0)}</p>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1">{s.quantity} pcs</p>
+                  </div>
                 ))}
-              </tbody>
-            </table>
+              </div>
+            </>
           )}
         </div>
       </div>

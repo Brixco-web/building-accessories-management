@@ -7,9 +7,11 @@ export async function GET() {
   try {
     const categories = await prisma.category.findMany({
       orderBy: { name: 'asc' },
-      include: { _count: { select: { items: true } } }
+      include: { _count: { select: { items: true } } },
     });
-    return NextResponse.json(categories);
+    const response = NextResponse.json(categories);
+    response.headers.set('Cache-Control', 'private, max-age=300');
+    return response;
   } catch (err) {
     const message = err instanceof Error ? err.message : 'An error occurred';
     return NextResponse.json({ error: message }, { status: 500 });

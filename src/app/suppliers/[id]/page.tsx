@@ -7,6 +7,9 @@ import AppShell from '@/components/AppShell';
 import NumberInput from '@/components/NumberInput';
 import ActionButton from '@/components/ActionButton';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { fetchJson } from '@/lib/api/client';
+import { queryKeys, staleTimes } from '@/lib/api/query-keys';
 import {
   ArrowLeft, Phone, Mail, MapPin, User, Edit2, Trash2, X,
   Package, ClipboardList, Boxes, Wallet,
@@ -55,11 +58,23 @@ export default function SupplierDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { data: session } = useSession();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const isOwner = session?.user?.role === 'OWNER';
 
-  const [supplier, setSupplier] = useState<SupplierDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [fetchError, setFetchError] = useState<string | null>(null);
+  const { data: supplier, isLoading: loading, error } = useQuery({
+    queryKey: queryKeys.supplier(id),
+    queryFn: () => fetchJson<SupplierDetail>(`/api/suppliers/${id}`),
+    enabled: !!id,
+    staleTime: staleTimes.default,
+  });
+
+  const refreshSupplier = () => {
+    queryClient.invalidateQueries({ queryKey: queryKeys.supplier(id) });
+    queryClient.invalidateQueries({ queryKey: queryKeys.suppliers('full') });
+    queryClient.invalidateQueries({ queryKey: queryKeys.suppliers('summary') });
+    queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+  };
+
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isPayOpen, setIsPayOpen] = useState(false);
@@ -69,36 +84,18 @@ export default function SupplierDetailPage() {
     name: '', contactPerson: '', phone: '', email: '', address: '', balanceOwed: 0,
   });
 
-  const fetchDetail = async () => {
-    setFetchError(null);
-    try {
-      const res = await fetch(`/api/suppliers/${id}`);
-      if (res.ok) {
-        const data = await res.json();
-        setSupplier(data);
-        setFormData({
-          name: data.name,
-          contactPerson: data.contactPerson || '',
-          phone: data.phone || '',
-          email: data.email || '',
-          address: data.address || '',
-          balanceOwed: data.balanceOwed ?? 0,
-        });
-      } else {
-        const err = await res.json().catch(() => ({}));
-        setFetchError(err.error || `Failed to load supplier (${res.status})`);
-      }
-    } catch (e) {
-      console.error(e);
-      setFetchError('Network error loading supplier');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (id) fetchDetail();
-  }, [id]);
+    if (supplier) {
+      setFormData({
+        name: supplier.name,
+        contactPerson: supplier.contactPerson || '',
+        phone: supplier.phone || '',
+        email: supplier.email || '',
+        address: supplier.address || '',
+        balanceOwed: supplier.balanceOwed ?? 0,
+      });
+    }
+  }, [supplier]);
 
   const { run: handleEdit, loading: savingEdit } = useAsyncAction(async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,7 +106,7 @@ export default function SupplierDetailPage() {
     });
     if (res.ok) {
       setIsEditOpen(false);
-      fetchDetail();
+      refreshSupplier();
     } else {
       alert('Failed to update supplier');
     }
@@ -142,7 +139,7 @@ export default function SupplierDetailPage() {
       });
       if (res.ok) {
         setIsPayOpen(false);
-        fetchDetail();
+        refreshSupplier();
       } else {
         const err = await res.json().catch(() => ({}));
         alert(err.error || 'Failed to record payment');
@@ -168,7 +165,7 @@ export default function SupplierDetailPage() {
     return (
       <AppShell>
         <div className="text-center py-20 text-slate-500">
-          <p>{fetchError || 'Supplier not found.'}</p>
+          <p>{error?.message || 'Supplier not found.'}</p>
           <button onClick={() => router.push('/suppliers')} className="mt-4 text-blue-600 text-sm font-semibold">Back to suppliers</button>
         </div>
       </AppShell>

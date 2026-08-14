@@ -1,8 +1,10 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { useSession } from 'next-auth/react';
+import { useState } from 'react';
 import AppShell from '@/components/AppShell';
+import { useQuery } from '@tanstack/react-query';
+import { fetchJson } from '@/lib/api/client';
+import { queryKeys, staleTimes } from '@/lib/api/query-keys';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Download, FileText } from 'lucide-react';
@@ -32,52 +34,17 @@ const YEARS = ['2024', '2025', '2026', '2027'];
 const formatGhc = (n: number) => `GH₵ ${n.toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export default function ReportsPage() {
-  const { data: session, status } = useSession();
   const [month, setMonth] = useState((new Date().getMonth() + 1).toString());
   const [year, setYear] = useState(new Date().getFullYear().toString());
-  const [loading, setLoading] = useState(false);
-  const [reportData, setReportData] = useState<ReportData | null>(null);
 
-  const loadReport = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/reports/monthly?month=${month}&year=${year}`);
-      if (res.ok) {
-        const data = await res.json();
-        setReportData(data);
-      } else {
-        setReportData(null);
-      }
-    } catch (error) {
-      console.error('Error fetching report:', error);
-      setReportData(null);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const monthNum = parseInt(month);
+  const yearNum = parseInt(year);
 
-  useEffect(() => {
-    let ignore = false;
-    if (session?.user?.role === 'OWNER') {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setLoading(true);
-      fetch(`/api/reports/monthly?month=${month}&year=${year}`)
-        .then(res => res.ok ? res.json() : null)
-        .then(data => {
-          if (!ignore) {
-            setReportData(data);
-            setLoading(false);
-          }
-        })
-        .catch(() => {
-          if (!ignore) {
-            setReportData(null);
-            setLoading(false);
-          }
-        });
-    }
-    return () => { ignore = true; };
-  }, [session, month, year]);
+  const { data: reportData, isLoading: loading } = useQuery({
+    queryKey: queryKeys.reports(monthNum, yearNum),
+    queryFn: () => fetchJson<ReportData>(`/api/reports/monthly?month=${month}&year=${year}`),
+    staleTime: staleTimes.default,
+  });
 
   const downloadPDF = () => {
     if (!reportData) return;
@@ -182,13 +149,6 @@ export default function ReportsPage() {
               ))}
             </select>
             <button 
-              onClick={loadReport}
-              disabled={loading}
-              className="px-4 py-2 bg-gray-900 hover:bg-gray-800 text-white text-sm rounded-xl font-medium transition-colors disabled:opacity-50"
-            >
-              {loading ? 'Loading...' : 'Load Report'}
-            </button>
-            <button 
               onClick={downloadPDF}
               disabled={!reportData || loading}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm rounded-xl font-medium transition-colors disabled:opacity-50 flex items-center gap-2"
@@ -199,7 +159,7 @@ export default function ReportsPage() {
           </div>
         </div>
 
-        {status === 'loading' || loading ? (
+        {loading ? (
           <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {[1, 2, 3].map(i => (
@@ -235,7 +195,8 @@ export default function ReportsPage() {
             </div>
 
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-              <div className="overflow-x-auto">
+              {/* Desktop table */}
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-sm whitespace-nowrap">
                   <thead className="bg-gray-50/50 text-gray-600 border-b border-gray-100">
                     <tr>
@@ -280,13 +241,61 @@ export default function ReportsPage() {
                   )}
                 </table>
               </div>
+
+              {/* Mobile panels */}
+              <div className="md:hidden divide-y divide-gray-100">
+                {breakdownList.length === 0 ? (
+                  <div className="px-4 py-8 text-center text-gray-500 text-sm">
+                    No transaction records found for this month.
+                  </div>
+                ) : (
+                  <>
+                    {breakdownList.map((item, idx) => (
+                      <div key={idx} className="px-4 py-3.5 hover:bg-gray-50/50 transition-colors">
+                        <p className="font-medium text-gray-900 truncate">{item.itemName}</p>
+                        <div className="flex items-center justify-between gap-3 mt-2">
+                          <div>
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-green-600 leading-none">Stock In</p>
+                            <p className="text-xs text-slate-700 font-mono mt-0.5">
+                              {item.stockInQty} {item.unit} · {formatGhc(item.stockInValue)}
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-amber-600 leading-none">Sold</p>
+                            <p className="text-xs text-slate-700 font-mono mt-0.5">
+                              {item.soldQty} {item.unit} · {formatGhc(item.salesValue)}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                    <div className="px-4 py-3.5 bg-gray-50/50 border-t border-gray-200">
+                      <p className="text-xs font-bold uppercase text-slate-500 mb-2">Totals</p>
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-green-700 leading-none">Stock In</p>
+                          <p className="text-xs font-mono font-bold text-slate-900 mt-0.5">
+                            {reportData.totalStockReceivedQty || 0} · {formatGhc(reportData.totalStockReceivedValue || 0)}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700 leading-none">Sold</p>
+                          <p className="text-xs font-mono font-bold text-slate-900 mt-0.5">
+                            {reportData.totalSalesQty || 0} · {formatGhc(reportData.totalSalesValue || 0)}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           </div>
         ) : (
           <div className="bg-white p-12 rounded-2xl shadow-sm border border-gray-100 flex flex-col items-center justify-center text-center">
             <FileText className="w-12 h-12 text-gray-300 mb-4" />
-            <h3 className="text-lg font-medium text-gray-900 mb-1">No Report Loaded</h3>
-            <p className="text-gray-500 text-sm">Select a month and year and click &quot;Load Report&quot; to view data.</p>
+            <h3 className="text-lg font-medium text-gray-900 mb-1">No Report Data</h3>
+            <p className="text-gray-500 text-sm">Unable to load report data for the selected period.</p>
           </div>
         )}
       </div>

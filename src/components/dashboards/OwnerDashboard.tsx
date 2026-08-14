@@ -1,8 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
 import { Package, TrendingUp, Truck, ShoppingCart, AlertTriangle, X } from "lucide-react";
+import { fetchJson } from "@/lib/api/client";
+import { queryKeys, staleTimes } from "@/lib/api/query-keys";
 
 interface DashboardData {
   totalItems: number;
@@ -58,20 +61,14 @@ const fmtDate = (d: string) => {
 };
 
 export default function OwnerDashboard() {
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
   const [showLowStockModal, setShowLowStockModal] = useState(false);
   const [hoverLowStock, setHoverLowStock] = useState(false);
 
-  useEffect(() => {
-    fetch("/api/dashboard")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        setData(d);
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  }, []);
+  const { data, isLoading: loading } = useQuery({
+    queryKey: queryKeys.dashboard,
+    queryFn: () => fetchJson<DashboardData>("/api/dashboard"),
+    staleTime: staleTimes.dashboard,
+  });
 
   const now = new Date();
   const monthName = now.toLocaleString("default", { month: "long" });
@@ -245,7 +242,8 @@ export default function OwnerDashboard() {
             </div>
 
             <div className="overflow-y-auto flex-1">
-              <table className="w-full text-sm">
+              {/* Desktop table */}
+              <table className="hidden md:table w-full text-sm">
                 <thead className="bg-gray-50 sticky top-0">
                   <tr className="text-left text-xs uppercase font-semibold text-slate-500">
                     <th className="px-5 py-3">Item</th>
@@ -283,6 +281,31 @@ export default function OwnerDashboard() {
                   })}
                 </tbody>
               </table>
+
+              {/* Mobile panels */}
+              <div className="md:hidden divide-y divide-gray-50">
+                {(data?.lowStockItems ?? []).map((item) => {
+                  const shortBy = Math.max(item.minThreshold - item.quantity, 0);
+                  const isOut = item.quantity === 0;
+                  return (
+                    <div key={item.id} className="px-4 py-3 hover:bg-rose-50/30 transition-colors">
+                      <p className="font-semibold text-slate-900 truncate">{item.name}</p>
+                      <div className="flex items-center justify-between gap-2 mt-2">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            isOut ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-700"
+                          }`}
+                        >
+                          {item.quantity} {item.unit} in stock
+                        </span>
+                        <p className="text-xs font-mono text-rose-600 shrink-0">
+                          {shortBy > 0 ? `Short ${shortBy} ${item.unit}` : `Min ${item.minThreshold}`}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="p-5 border-t border-gray-100 flex justify-end gap-3">
@@ -324,28 +347,49 @@ export default function OwnerDashboard() {
               <p className="text-sm text-gray-400">No deliveries recorded yet</p>
             </div>
           ) : (
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="bg-gray-50 text-left">
-                  <th className="px-5 py-3 font-semibold text-slate-600 uppercase tracking-wider">Invoice Ref</th>
-                  <th className="px-5 py-3 font-semibold text-slate-600 uppercase tracking-wider">Supplier</th>
-                  <th className="px-5 py-3 font-semibold text-slate-600 uppercase tracking-wider">Date</th>
-                  <th className="px-5 py-3 font-semibold text-slate-600 uppercase tracking-wider">Items</th>
-                  <th className="px-5 py-3 font-semibold text-slate-600 uppercase tracking-wider text-right">Total (GH₵)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50">
-                {data!.recentStockIns.map((s) => (
-                  <tr key={s.id} className="hover:bg-gray-50 transition-colors">
-                    <td className="px-5 py-3 font-mono font-medium text-slate-700">{s.referenceNumber}</td>
-                    <td className="px-5 py-3 text-slate-600">{s.supplier?.name || "Unknown"}</td>
-                    <td className="px-5 py-3 text-slate-500">{fmtDate(s.receivedDate)}</td>
-                    <td className="px-5 py-3 text-slate-600">{(s.itemCount ?? s._count?.items ?? 0)} type{(s.itemCount ?? s._count?.items ?? 0) !== 1 ? "s" : ""}</td>
-                    <td className="px-5 py-3 font-mono font-semibold text-slate-900 text-right">{fmt(s.totalCost || 0)}</td>
+            <>
+              {/* Desktop table */}
+              <table className="hidden md:table w-full text-xs">
+                <thead>
+                  <tr className="bg-gray-50 text-left">
+                    <th className="px-5 py-3 font-semibold text-slate-600 uppercase tracking-wider">Invoice Ref</th>
+                    <th className="px-5 py-3 font-semibold text-slate-600 uppercase tracking-wider">Supplier</th>
+                    <th className="px-5 py-3 font-semibold text-slate-600 uppercase tracking-wider">Date</th>
+                    <th className="px-5 py-3 font-semibold text-slate-600 uppercase tracking-wider">Items</th>
+                    <th className="px-5 py-3 font-semibold text-slate-600 uppercase tracking-wider text-right">Total (GH₵)</th>
                   </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-50">
+                  {data!.recentStockIns.map((s) => (
+                    <tr key={s.id} className="hover:bg-gray-50 transition-colors">
+                      <td className="px-5 py-3 font-mono font-medium text-slate-700">{s.referenceNumber}</td>
+                      <td className="px-5 py-3 text-slate-600">{s.supplier?.name || "Unknown"}</td>
+                      <td className="px-5 py-3 text-slate-500">{fmtDate(s.receivedDate)}</td>
+                      <td className="px-5 py-3 text-slate-600">{(s.itemCount ?? s._count?.items ?? 0)} type{(s.itemCount ?? s._count?.items ?? 0) !== 1 ? "s" : ""}</td>
+                      <td className="px-5 py-3 font-mono font-semibold text-slate-900 text-right">{fmt(s.totalCost || 0)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              {/* Mobile panels */}
+              <div className="md:hidden divide-y divide-gray-50">
+                {data!.recentStockIns.map((s) => (
+                  <div key={s.id} className="px-4 py-3 hover:bg-gray-50 transition-colors">
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <p className="font-mono font-medium text-slate-700 truncate text-sm">{s.referenceNumber}</p>
+                      <p className="font-mono font-semibold text-slate-900 text-sm shrink-0">{fmt(s.totalCost || 0)}</p>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 mt-1.5">
+                      <p className="text-xs text-slate-600 truncate">{s.supplier?.name || "Unknown"}</p>
+                      <p className="text-xs text-slate-500 shrink-0">
+                        {fmtDate(s.receivedDate)} · {(s.itemCount ?? s._count?.items ?? 0)} item{(s.itemCount ?? s._count?.items ?? 0) !== 1 ? "s" : ""}
+                      </p>
+                    </div>
+                  </div>
                 ))}
-              </tbody>
-            </table>
+              </div>
+            </>
           )}
         </div>
       </div>

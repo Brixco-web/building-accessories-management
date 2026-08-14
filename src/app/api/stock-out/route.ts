@@ -2,6 +2,8 @@ import { prisma } from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { NextResponse } from 'next/server';
+import { DiscountType } from '@prisma/client';
+import { parseCursor, parseLimit } from '@/lib/queries/pagination';
 
 type SaleLineInput = {
   itemId: string;
@@ -10,11 +12,30 @@ type SaleLineInput = {
   costPrice?: number;
 };
 
+type DiscountInput = {
+  type?: 'NONE' | 'MONEY' | 'FREE_ITEM';
+  moneyAmount?: number;
+  freeItemId?: string;
+  freeQuantity?: number;
+};
+
+type SharedSaleData = {
+  customerReference?: string;
+  notes?: string;
+  dispatchedAt?: string;
+  saleReference?: string;
+};
+
 async function processSaleLine(
   tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
   line: SaleLineInput,
-  shared: { customerReference?: string; notes?: string; dispatchedAt?: string },
-  userId: string
+  shared: SharedSaleData,
+  userId: string,
+  options?: {
+    discountType?: DiscountType;
+    discountAmount?: number;
+    forceSellingPrice?: number;
+  }
 ) {
   const item = await tx.item.findUnique({ where: { id: line.itemId } });
   if (!item) throw new Error(`Item not found: ${line.itemId}`);
@@ -23,10 +44,22 @@ async function processSaleLine(
   }
 
   const finalSellingPrice =
-    line.sellingPrice !== undefined ? Number(line.sellingPrice) : item.sellingPrice;
+    options?.forceSellingPrice !== undefined
+      ? options.forceSellingPrice
+      : line.sellingPrice !== undefined
+        ? Number(line.sellingPrice)
+        : item.sellingPrice;
   const finalCostPrice = line.costPrice !== undefined ? Number(line.costPrice) : item.costPrice;
-  const totalAmount = finalSellingPrice * Number(line.quantity);
-  const profit = (finalSellingPrice - finalCostPrice) * Number(line.quantity);
+  let totalAmount = finalSellingPrice * Number(line.quantity);
+  let profit = (finalSellingPrice - finalCostPrice) * Number(line.quantity);
+
+  const discountType = options?.discountType ?? DiscountType.NONE;
+  const discountAmount = options?.discountAmount ?? 0;
+
+  if (discountType === DiscountType.MONEY && discountAmount > 0) {
+    totalAmount = Math.max(0, totalAmount - discountAmount);
+    profit = Math.max(-finalCostPrice * Number(line.quantity), profit - discountAmount);
+  }
 
   const stockOut = await tx.stockOut.create({
     data: {
@@ -36,6 +69,9 @@ async function processSaleLine(
       costPrice: finalCostPrice,
       totalAmount,
       profit,
+      discountType,
+      discountAmount: discountType === DiscountType.MONEY ? discountAmount : 0,
+      saleReference: shared.saleReference,
       customerReference: shared.customerReference,
       notes: shared.notes,
       dispatchedAt: shared.dispatchedAt ? new Date(shared.dispatchedAt) : new Date(),
@@ -48,10 +84,17 @@ async function processSaleLine(
     data: { quantity: { decrement: Number(line.quantity) } },
   });
 
+  const discountNote =
+    discountType === DiscountType.MONEY
+      ? `, Discount: GH₵${discountAmount.toFixed(2)} off`
+      : discountType === DiscountType.FREE_ITEM
+        ? ', Free item'
+        : '';
+
   await tx.activityLog.create({
     data: {
       action: 'STOCK_OUT',
-      details: `Dispatched ${line.quantity} of ${item.name} (Selling: GH₵${finalSellingPrice}, Market: GH₵${finalCostPrice}, Profit: GH₵${profit})`,
+      details: `Dispatched ${line.quantity} of ${item.name} (Selling: GH₵${finalSellingPrice}, Total: GH₵${totalAmount.toFixed(2)}, Profit: GH₵${profit.toFixed(2)}${discountNote})`,
       quantityChange: -Number(line.quantity),
       userId,
     },
@@ -60,19 +103,42 @@ async function processSaleLine(
   return stockOut;
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     const session = await getServerSession(authOptions);
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
+    const { searchParams } = new URL(req.url);
+    const limit = parseLimit(searchParams, 50);
+    const cursor = parseCursor(searchParams);
+
     const records = await prisma.stockOut.findMany({
-      orderBy: { dispatchedAt: 'desc' },
-      include: {
-        item: true,
-        createdBy: true,
+      take: limit + 1,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      orderBy: [{ dispatchedAt: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        quantity: true,
+        sellingPrice: true,
+        costPrice: true,
+        totalAmount: true,
+        profit: true,
+        discountType: true,
+        discountAmount: true,
+        customerReference: true,
+        notes: true,
+        saleReference: true,
+        dispatchedAt: true,
+        item: { select: { name: true, unit: true } },
+        createdBy: { select: { fullName: true } },
       },
     });
-    return NextResponse.json(records);
+
+    const hasMore = records.length > limit;
+    const data = hasMore ? records.slice(0, limit) : records;
+    const nextCursor = hasMore ? data[data.length - 1]?.id ?? null : null;
+
+    return NextResponse.json({ data, nextCursor, hasMore });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'An error occurred';
     return NextResponse.json({ error: message }, { status: 500 });
@@ -85,21 +151,91 @@ export async function POST(req: Request) {
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const body = await req.json();
-    const { items, itemId, quantity, sellingPrice, costPrice, customerReference, notes, dispatchedAt } =
-      body;
+    const {
+      items,
+      itemId,
+      quantity,
+      sellingPrice,
+      costPrice,
+      customerReference,
+      notes,
+      dispatchedAt,
+      discount,
+    } = body;
     const userId = (session.user as { id: string }).id;
+    const saleReference = `SALE-${Date.now()}`;
+    const discountInput = (discount ?? { type: 'NONE' }) as DiscountInput;
 
-    const shared = { customerReference, notes, dispatchedAt };
+    const shared: SharedSaleData = {
+      customerReference,
+      notes,
+      dispatchedAt,
+      saleReference,
+    };
+
+    const discountType =
+      discountInput.type === 'MONEY'
+        ? DiscountType.MONEY
+        : discountInput.type === 'FREE_ITEM'
+          ? DiscountType.FREE_ITEM
+          : DiscountType.NONE;
+
+    const moneyDiscount =
+      discountType === DiscountType.MONEY ? Math.max(0, Number(discountInput.moneyAmount) || 0) : 0;
 
     if (items?.length) {
+      const lines = items as SaleLineInput[];
+      for (const line of lines) {
+        if (!line.itemId || Number(line.quantity) <= 0) {
+          return NextResponse.json({ error: 'Each line must have an item and quantity greater than 0' }, { status: 400 });
+        }
+      }
+
+      const subtotal = lines.reduce((sum, line) => {
+        const price = line.sellingPrice !== undefined ? Number(line.sellingPrice) : 0;
+        return sum + price * Number(line.quantity);
+      }, 0);
+
+      if (discountType === DiscountType.MONEY && moneyDiscount > subtotal) {
+        return NextResponse.json({ error: 'Money discount cannot exceed the sale subtotal' }, { status: 400 });
+      }
+
       const result = await prisma.$transaction(async (tx) => {
         const created = [];
-        for (const line of items as SaleLineInput[]) {
-          if (!line.itemId || Number(line.quantity) <= 0) {
-            throw new Error('Each line must have an item and quantity greater than 0');
-          }
-          created.push(await processSaleLine(tx, line, shared, userId));
+        for (let i = 0; i < lines.length; i++) {
+          const isLastPaidLine = i === lines.length - 1;
+          created.push(
+            await processSaleLine(
+              tx,
+              lines[i],
+              shared,
+              userId,
+              isLastPaidLine && discountType === DiscountType.MONEY
+                ? { discountType: DiscountType.MONEY, discountAmount: moneyDiscount }
+                : undefined
+            )
+          );
         }
+
+        if (discountType === DiscountType.FREE_ITEM) {
+          const freeItemId = discountInput.freeItemId;
+          const freeQuantity = Number(discountInput.freeQuantity);
+          if (!freeItemId || freeQuantity <= 0) {
+            throw new Error('Free item and quantity are required for free item discount');
+          }
+          const freeItem = await tx.item.findUnique({ where: { id: freeItemId } });
+          if (!freeItem) throw new Error('Free item not found');
+          created.push(
+            await processSaleLine(
+              tx,
+              { itemId: freeItemId, quantity: freeQuantity, costPrice: freeItem.costPrice },
+              shared,
+              userId,
+              { discountType: DiscountType.FREE_ITEM, forceSellingPrice: 0 }
+            )
+          );
+        }
+
         return created;
       });
 
@@ -110,20 +246,57 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Item and quantity required' }, { status: 400 });
     }
 
-    const result = await prisma.$transaction(async (tx) =>
-      processSaleLine(
-        tx,
-        { itemId, quantity: Number(quantity), sellingPrice, costPrice },
-        shared,
-        userId
-      )
-    );
+    const linePrice = sellingPrice !== undefined ? Number(sellingPrice) : 0;
+    const subtotal = linePrice * Number(quantity);
+    if (discountType === DiscountType.MONEY && moneyDiscount > subtotal) {
+      return NextResponse.json({ error: 'Money discount cannot exceed the sale subtotal' }, { status: 400 });
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      const created = [
+        await processSaleLine(
+          tx,
+          { itemId, quantity: Number(quantity), sellingPrice, costPrice },
+          shared,
+          userId,
+          discountType === DiscountType.MONEY
+            ? { discountType: DiscountType.MONEY, discountAmount: moneyDiscount }
+            : undefined
+        ),
+      ];
+
+      if (discountType === DiscountType.FREE_ITEM) {
+        const freeItemId = discountInput.freeItemId;
+        const freeQuantity = Number(discountInput.freeQuantity);
+        if (!freeItemId || freeQuantity <= 0) {
+          throw new Error('Free item and quantity are required for free item discount');
+        }
+        const freeItem = await tx.item.findUnique({ where: { id: freeItemId } });
+        if (!freeItem) throw new Error('Free item not found');
+        created.push(
+          await processSaleLine(
+            tx,
+            { itemId: freeItemId, quantity: freeQuantity, costPrice: freeItem.costPrice },
+            shared,
+            userId,
+            { discountType: DiscountType.FREE_ITEM, forceSellingPrice: 0 }
+          )
+        );
+      }
+
+      return created;
+    });
 
     return NextResponse.json(result, { status: 201 });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'An error occurred';
     const status =
-      message.includes('Not enough stock') || message.includes('Each line must') ? 400 : 500;
+      message.includes('Not enough stock') ||
+      message.includes('Each line must') ||
+      message.includes('discount') ||
+      message.includes('Free item')
+        ? 400
+        : 500;
     return NextResponse.json({ error: message }, { status });
   }
 }

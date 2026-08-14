@@ -33,6 +33,8 @@ enum ActionType {
   ORDER_CREATED
   ORDER_RECEIVED
   ORDER_CANCELLED
+  EXPENSE_CREATED
+  EXPENSE_DELETED
 }
 
 enum OrderStatus {
@@ -42,6 +44,12 @@ enum OrderStatus {
   CANCELLED
 }
 
+enum DiscountType {
+  NONE
+  MONEY
+  FREE_ITEM
+}
+
 model User {
   id           String        @id @default(uuid())
   username     String        @unique
@@ -49,12 +57,14 @@ model User {
   fullName     String
   email        String?
   role         Role          @default(STAFF)
+  mustChangePassword Boolean   @default(false)
   stockIns     StockIn[]
   stockOuts    StockOut[]
-  orders       Order[]
-  activityLogs ActivityLog[]
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  orders        Order[]
+  activityLogs  ActivityLog[]
+  otherExpenses OtherExpense[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
 }
 
 model Category {
@@ -119,6 +129,7 @@ model StockIn {
   updatedAt       DateTime      @updatedAt
 
   @@index([orderId])
+  @@index([receivedDate])
 }
 
 model Order {
@@ -174,12 +185,18 @@ model StockOut {
   costPrice         Float    @default(0.0)
   totalAmount       Float
   profit            Float    @default(0.0)
+  discountType      DiscountType @default(NONE)
+  discountAmount    Float    @default(0.0)
+  saleReference     String?
   customerReference String?
   notes             String?
   createdByUserId   String?
   createdBy         User?    @relation(fields: [createdByUserId], references: [id])
   dispatchedAt      DateTime @default(now())
   createdAt         DateTime @default(now())
+
+  @@index([saleReference])
+  @@index([dispatchedAt])
 }
 
 model ActivityLog {
@@ -190,4 +207,22 @@ model ActivityLog {
   details        String
   quantityChange Int?
   createdAt      DateTime   @default(now())
+
+  @@index([createdAt])
+  @@index([userId])
+  @@index([action])
+}
+
+model OtherExpense {
+  id              String   @id @default(uuid())
+  label           String
+  amount          Float
+  notes           String?
+  expenseDate     DateTime @default(now())
+  createdByUserId String?
+  createdBy       User?    @relation(fields: [createdByUserId], references: [id])
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([expenseDate])
 }

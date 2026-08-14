@@ -38,17 +38,22 @@ export const authOptions: NextAuthOptions = {
           fullName: user.fullName,
           email: user.email ?? "",
           role: user.role,
+          mustChangePassword: user.mustChangePassword,
         };
       },
     }),
   ],
   callbacks: {
-    async jwt({ token, user }) {
+    async jwt({ token, user, trigger, session }) {
       if (user) {
         token.id = user.id;
         token.username = user.username;
         token.fullName = user.fullName;
         token.role = user.role;
+        token.mustChangePassword = user.mustChangePassword ?? false;
+      }
+      if (trigger === "update" && session?.mustChangePassword !== undefined) {
+        token.mustChangePassword = session.mustChangePassword;
       }
       return token;
     },
@@ -58,6 +63,7 @@ export const authOptions: NextAuthOptions = {
         session.user.username = token.username;
         session.user.fullName = token.fullName;
         session.user.role = token.role;
+        session.user.mustChangePassword = token.mustChangePassword ?? false;
       }
       return session;
     },

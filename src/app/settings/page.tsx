@@ -1,11 +1,15 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useSession } from 'next-auth/react';
 import AppShell from '@/components/AppShell';
 import ActionButton from '@/components/ActionButton';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
-import { Settings, User, Lock, Users, Shield, Building2, Plus, Trash2, X } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { fetchJson } from '@/lib/api/client';
+import { queryKeys, staleTimes } from '@/lib/api/query-keys';
+import { Settings, User, Lock, Users, Shield, Building2, Plus, Trash2, X, KeyRound } from 'lucide-react';
+import { STAFF_DEFAULT_PASSWORD } from '@/lib/passwords';
 
 interface Staff {
   id: string;
@@ -18,6 +22,7 @@ interface Staff {
 export default function SettingsPage() {
   const { data: session, status } = useSession();
   const isOwner = session?.user?.role === 'OWNER';
+  const queryClient = useQueryClient();
   
   // My Account States
   const [newUsername, setNewUsername] = useState('');
@@ -27,10 +32,9 @@ export default function SettingsPage() {
   const [accountMsg, setAccountMsg] = useState({ type: '', text: '' });
   
   // Staff Management States
-  const [staff, setStaff] = useState<Staff[]>([]);
-  const [loadingStaff, setLoadingStaff] = useState(false);
   const [isAddStaffOpen, setIsAddStaffOpen] = useState(false);
   const [isDeleteStaffOpen, setIsDeleteStaffOpen] = useState(false);
+  const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(false);
   const [selectedStaff, setSelectedStaff] = useState<Staff | null>(null);
   
   const [addStaffForm, setAddStaffForm] = useState({
@@ -40,37 +44,16 @@ export default function SettingsPage() {
     role: 'STAFF'
   });
 
-  const fetchStaff = async () => {
-    try {
-      const res = await fetch('/api/users');
-      if (res.ok) {
-        const data = await res.json();
-        setStaff(data);
-      }
-    } catch (error) {
-      console.error(error);
-    } finally {
-      setLoadingStaff(false);
-    }
-  };
+  const { data: staff = [], isLoading: loadingStaff } = useQuery({
+    queryKey: queryKeys.users,
+    queryFn: () => fetchJson<Staff[]>('/api/users'),
+    enabled: isOwner,
+    staleTime: staleTimes.default,
+  });
 
-  useEffect(() => {
-    let ignore = false;
-    if (isOwner) {
-      fetch('/api/users')
-        .then(res => res.ok ? res.json() : [])
-        .then(data => {
-          if (!ignore) {
-            setStaff(data);
-            setLoadingStaff(false);
-          }
-        })
-        .catch(() => {
-          if (!ignore) setLoadingStaff(false);
-        });
-    }
-    return () => { ignore = true; };
-  }, [isOwner]);
+  const refreshStaff = () => {
+    queryClient.invalidateQueries({ queryKey: queryKeys.users });
+  };
 
   const { run: handleUpdateUsername, loading: updatingUsername } = useAsyncAction(async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,7 +92,8 @@ export default function SettingsPage() {
         setNewPassword('');
         setConfirmPassword('');
       } else {
-        setAccountMsg({ type: 'error', text: 'Failed to update password. Check your current password.' });
+        const data = await res.json().catch(() => ({}));
+        setAccountMsg({ type: 'error', text: data.error || 'Failed to update password.' });
       }
     } catch {
       setAccountMsg({ type: 'error', text: 'An error occurred.' });
@@ -127,7 +111,7 @@ export default function SettingsPage() {
       if (res.ok) {
         setIsAddStaffOpen(false);
         setAddStaffForm({ fullName: '', username: '', password: '', role: 'STAFF' });
-        fetchStaff();
+        refreshStaff();
       } else {
         alert('Failed to add staff');
       }
@@ -144,7 +128,7 @@ export default function SettingsPage() {
       });
       if (res.ok) {
         setIsDeleteStaffOpen(false);
-        fetchStaff();
+        refreshStaff();
       } else {
         alert('Failed to delete staff');
       }
@@ -152,6 +136,34 @@ export default function SettingsPage() {
       console.error(error);
     }
   });
+
+  const { run: handleResetStaffPassword, loading: resettingPassword } = useAsyncAction(async () => {
+    if (!selectedStaff) return;
+    try {
+      const res = await fetch(`/api/users/${selectedStaff.id}/reset-password`, {
+        method: 'POST',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setIsResetPasswordOpen(false);
+        setSelectedStaff(null);
+        setAccountMsg({
+          type: 'success',
+          text: data.message || `Password reset to "${STAFF_DEFAULT_PASSWORD}". Staff must change it on next login.`,
+        });
+      } else {
+        alert(data.error || 'Failed to reset password');
+      }
+    } catch (error) {
+      console.error(error);
+      alert('Failed to reset password');
+    }
+  });
+
+  const openResetPassword = (user: Staff) => {
+    setSelectedStaff(user);
+    setIsResetPasswordOpen(true);
+  };
 
   if (status === 'loading') {
     return (
@@ -200,7 +212,10 @@ export default function SettingsPage() {
               </form>
 
               <form onSubmit={handleUpdatePassword} className="space-y-4">
-                <h3 className="text-sm font-medium text-gray-700 mb-2 flex items-center gap-1.5"><Lock className="w-4 h-4"/> Change Password</h3>
+                <h3 className="text-sm font-medium text-gray-700 mb-2 flex items-center gap-1.5">
+                  <Lock className="w-4 h-4" /> Change Password
+                </h3>
+                <p className="text-xs text-gray-500">Update your owner login password. You will need your current password.</p>
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-gray-600 uppercase tracking-wider">Current Password</label>
                   <input required type="password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} className="w-full px-3 py-2 border rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
@@ -238,30 +253,74 @@ export default function SettingsPage() {
                 ) : staff.length === 0 ? (
                   <div className="p-6 text-center text-sm text-gray-500">No staff found.</div>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm whitespace-nowrap">
-                      <thead className="bg-gray-50/50 text-gray-600 border-b border-gray-100">
-                        <tr>
-                          <th className="px-6 py-3 font-medium">Username</th>
-                          <th className="px-6 py-3 font-medium">Full Name</th>
-                          <th className="px-6 py-3 font-medium">Role</th>
-                          <th className="px-6 py-3 font-medium">Date Created</th>
-                          <th className="px-6 py-3 font-medium text-right">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-gray-100">
-                        {staff.map(user => (
-                          <tr key={user.id} className="hover:bg-gray-50/50 transition-colors">
-                            <td className="px-6 py-3 font-medium text-gray-900">{user.username}</td>
-                            <td className="px-6 py-3 text-gray-600">{user.fullName}</td>
-                            <td className="px-6 py-3">
-                              <span className={`px-2 py-1 text-[10px] font-semibold border rounded-md ${user.role === 'OWNER' ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
-                                {user.role}
-                              </span>
-                            </td>
-                            <td className="px-6 py-3 text-gray-500 text-xs">{new Date(user.createdAt).toLocaleDateString()}</td>
-                            <td className="px-6 py-3 text-right">
-                              {user.id !== session?.user?.id && (
+                  <>
+                    {/* Desktop table */}
+                    <div className="hidden md:block overflow-x-auto">
+                      <table className="w-full text-left text-sm whitespace-nowrap">
+                        <thead className="bg-gray-50/50 text-gray-600 border-b border-gray-100">
+                          <tr>
+                            <th className="px-6 py-3 font-medium">Username</th>
+                            <th className="px-6 py-3 font-medium">Full Name</th>
+                            <th className="px-6 py-3 font-medium">Role</th>
+                            <th className="px-6 py-3 font-medium">Date Created</th>
+                            <th className="px-6 py-3 font-medium text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100">
+                          {staff.map(user => (
+                            <tr key={user.id} className="hover:bg-gray-50/50 transition-colors">
+                              <td className="px-6 py-3 font-medium text-gray-900">{user.username}</td>
+                              <td className="px-6 py-3 text-gray-600">{user.fullName}</td>
+                              <td className="px-6 py-3">
+                                <span className={`px-2 py-1 text-[10px] font-semibold border rounded-md ${user.role === 'OWNER' ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
+                                  {user.role}
+                                </span>
+                              </td>
+                              <td className="px-6 py-3 text-gray-500 text-xs">{new Date(user.createdAt).toLocaleDateString()}</td>
+                              <td className="px-6 py-3 text-right">
+                                {user.id !== session?.user?.id && user.role === 'STAFF' && (
+                                  <div className="flex justify-end gap-1">
+                                    <button
+                                      onClick={() => openResetPassword(user)}
+                                      className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
+                                      title="Reset password to default"
+                                    >
+                                      <KeyRound className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                      onClick={() => { setSelectedStaff(user); setIsDeleteStaffOpen(true); }}
+                                      className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                      title="Delete Staff"
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                    </button>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Mobile panels */}
+                    <div className="md:hidden divide-y divide-gray-100">
+                      {staff.map(user => (
+                        <div key={user.id} className="px-4 py-3.5 hover:bg-gray-50/50 transition-colors">
+                          <div className="flex items-center justify-between gap-2 min-w-0">
+                            <div className="min-w-0">
+                              <p className="font-medium text-gray-900 truncate">{user.fullName}</p>
+                              <p className="text-xs text-gray-500 truncate mt-0.5">@{user.username}</p>
+                            </div>
+                            {user.id !== session?.user?.id && user.role === 'STAFF' && (
+                              <div className="flex gap-0.5 shrink-0">
+                                <button
+                                  onClick={() => openResetPassword(user)}
+                                  className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
+                                  title="Reset password"
+                                >
+                                  <KeyRound className="w-4 h-4" />
+                                </button>
                                 <button
                                   onClick={() => { setSelectedStaff(user); setIsDeleteStaffOpen(true); }}
                                   className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
@@ -269,13 +328,19 @@ export default function SettingsPage() {
                                 >
                                   <Trash2 className="w-4 h-4" />
                                 </button>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex items-center justify-between gap-2 mt-2">
+                            <span className={`px-2 py-0.5 text-[10px] font-semibold border rounded-md ${user.role === 'OWNER' ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
+                              {user.role}
+                            </span>
+                            <span className="text-xs text-gray-500">{new Date(user.createdAt).toLocaleDateString()}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
                 )}
               </section>
 
@@ -340,6 +405,39 @@ export default function SettingsPage() {
                 <ActionButton type="submit" loading={addingStaff} loadingText="Adding..." className="px-4 py-2 text-sm font-medium text-white bg-purple-600 hover:bg-purple-700 rounded-xl transition-colors shadow-sm disabled:opacity-60">Add Staff</ActionButton>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Reset Staff Password Modal */}
+      {isResetPasswordOpen && selectedStaff && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 animate-in fade-in">
+          <div className="bg-white rounded-2xl w-full max-w-sm shadow-xl border border-gray-100 p-6 text-center space-y-4">
+            <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-full flex items-center justify-center mx-auto">
+              <KeyRound className="w-6 h-6" />
+            </div>
+            <h2 className="text-lg font-semibold text-gray-800">Reset Staff Password?</h2>
+            <p className="text-sm text-gray-500">
+              Reset password for <span className="font-semibold text-gray-700">{selectedStaff.fullName}</span> to{' '}
+              <span className="font-mono font-semibold text-amber-700">{STAFF_DEFAULT_PASSWORD}</span>.
+              They will be required to choose a new password the next time they sign in.
+            </p>
+            <div className="pt-2 flex justify-center gap-3">
+              <button
+                onClick={() => { setIsResetPasswordOpen(false); setSelectedStaff(null); }}
+                className="px-4 py-2 text-sm font-medium text-gray-600 bg-gray-50 hover:bg-gray-100 rounded-xl transition-colors flex-1"
+              >
+                Cancel
+              </button>
+              <ActionButton
+                onClick={handleResetStaffPassword}
+                loading={resettingPassword}
+                loadingText="Resetting..."
+                className="px-4 py-2 text-sm font-medium text-white bg-amber-600 hover:bg-amber-700 rounded-xl transition-colors shadow-sm flex-1 disabled:opacity-60"
+              >
+                Reset Password
+              </ActionButton>
+            </div>
           </div>
         </div>
       )}

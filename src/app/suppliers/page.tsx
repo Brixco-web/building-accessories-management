@@ -1,12 +1,15 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import AppShell from '@/components/AppShell';
 import NumberInput from '@/components/NumberInput';
 import ActionButton from '@/components/ActionButton';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { fetchJson } from '@/lib/api/client';
+import { queryKeys, staleTimes } from '@/lib/api/query-keys';
 import { Users, Plus, X, ChevronRight, Wallet } from 'lucide-react';
 
 interface Supplier {
@@ -21,8 +24,7 @@ const formatGHC = (amount: number) =>
 export default function SuppliersPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
-  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [payTarget, setPayTarget] = useState<Supplier | null>(null);
   const [payAmount, setPayAmount] = useState(0);
@@ -32,22 +34,20 @@ export default function SuppliersPage() {
   });
 
   const isOwner = session?.user?.role === 'OWNER';
+
+  const { data: suppliers = [], isLoading: loading } = useQuery({
+    queryKey: queryKeys.suppliers('full'),
+    queryFn: () => fetchJson<Supplier[]>('/api/suppliers?mode=full'),
+    staleTime: staleTimes.default,
+  });
+
   const totalOwed = suppliers.reduce((s, sup) => s + sup.amountOwed, 0);
 
-  const fetchSuppliers = async () => {
-    try {
-      const res = await fetch('/api/suppliers');
-      if (res.ok) setSuppliers(await res.json());
-    } catch (error) {
-      console.error('Error fetching suppliers:', error);
-    } finally {
-      setLoading(false);
-    }
+  const refreshSuppliers = () => {
+    queryClient.invalidateQueries({ queryKey: queryKeys.suppliers('full') });
+    queryClient.invalidateQueries({ queryKey: queryKeys.suppliers('summary') });
+    queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
   };
-
-  useEffect(() => {
-    fetchSuppliers();
-  }, []);
 
   const openPayModal = (sup: Supplier, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -68,7 +68,7 @@ export default function SuppliersPage() {
       });
       if (res.ok) {
         setPayTarget(null);
-        fetchSuppliers();
+        refreshSuppliers();
       } else {
         const err = await res.json().catch(() => ({}));
         alert(err.error || 'Failed to record payment');
@@ -89,7 +89,7 @@ export default function SuppliersPage() {
       if (res.ok) {
         setIsAddModalOpen(false);
         setFormData({ name: '', contactPerson: '', phone: '', email: '', address: '', balanceOwed: 0 });
-        fetchSuppliers();
+        refreshSuppliers();
       } else {
         alert('Failed to add supplier');
       }

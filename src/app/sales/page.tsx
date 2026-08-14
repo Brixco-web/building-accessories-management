@@ -1,12 +1,15 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import AppShell from '@/components/AppShell';
 import NumberInput from '@/components/NumberInput';
 import ActionButton from '@/components/ActionButton';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { useSession } from 'next-auth/react';
-import { Plus, Trash2, X, Calendar, DollarSign, TrendingUp, PlusCircle } from 'lucide-react';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { fetchJson, normalizePaginated, PaginatedResponse } from '@/lib/api/client';
+import { queryKeys, staleTimes } from '@/lib/api/query-keys';
+import { Plus, Trash2, X, Calendar, DollarSign, TrendingUp, PlusCircle, Tag } from 'lucide-react';
 
 const formatGHC = (amount: number) =>
   `GH₵ ${amount.toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -19,9 +22,13 @@ type Sale = {
   costPrice: number;
   totalAmount: number;
   profit: number;
+  discountType?: 'NONE' | 'MONEY' | 'FREE_ITEM';
+  discountAmount?: number;
   customerReference?: string;
   dispatchedAt: string;
 };
+
+type DiscountTypeOption = 'NONE' | 'MONEY' | 'FREE_ITEM';
 
 type Item = {
   id: string;
@@ -49,10 +56,8 @@ const emptyLine = (): SaleLine => ({
 export default function SalesPage() {
   const { data: session } = useSession();
   const isOwner = session?.user?.role === 'OWNER';
+  const queryClient = useQueryClient();
 
-  const [sales, setSales] = useState<Sale[]>([]);
-  const [items, setItems] = useState<Item[]>([]);
-  const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -64,22 +69,45 @@ export default function SalesPage() {
     notes: '',
   });
   const [lineItems, setLineItems] = useState<SaleLine[]>([emptyLine()]);
+  const [discountType, setDiscountType] = useState<DiscountTypeOption>('NONE');
+  const [moneyDiscount, setMoneyDiscount] = useState(0);
+  const [freeItemId, setFreeItemId] = useState('');
+  const [freeQuantity, setFreeQuantity] = useState(1);
 
-  const fetchData = async () => {
-    try {
-      const [sRes, iRes] = await Promise.all([fetch('/api/stock-out'), fetch('/api/items')]);
-      if (sRes.ok) setSales(await sRes.json());
-      if (iRes.ok) setItems(await iRes.json());
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
+  const { data: items = [] } = useQuery({
+    queryKey: queryKeys.items('picker'),
+    queryFn: () => fetchJson<Item[]>('/api/items?mode=picker'),
+    staleTime: staleTimes.itemsPicker,
+  });
+
+  const {
+    data: salesPages,
+    isLoading: salesLoading,
+    isError: salesError,
+    error: salesErrorDetail,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
+    queryKey: queryKeys.stockOut,
+    queryFn: async ({ pageParam }) => {
+      const url = pageParam ? `/api/stock-out?cursor=${pageParam}` : '/api/stock-out';
+      const payload = await fetchJson<PaginatedResponse<Sale> | Sale[]>(url);
+      return normalizePaginated(payload);
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: lastPage => (lastPage.hasMore ? lastPage.nextCursor ?? undefined : undefined),
+    staleTime: staleTimes.default,
+  });
+
+  const sales = salesPages?.pages.flatMap(page => page.data) ?? [];
+  const loading = salesLoading;
+
+  const refreshSalesData = () => {
+    queryClient.invalidateQueries({ queryKey: queryKeys.stockOut });
+    queryClient.invalidateQueries({ queryKey: queryKeys.items('picker') });
+    queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
   };
-
-  useEffect(() => {
-    fetchData();
-  }, []);
 
   const handleFormChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
@@ -112,8 +140,18 @@ export default function SalesPage() {
 
   const lineTotal = (line: SaleLine) => line.quantity * line.sellingPrice;
   const lineProfit = (line: SaleLine) => line.quantity * (line.sellingPrice - line.costPrice);
-  const grandTotal = lineItems.reduce((sum, l) => sum + lineTotal(l), 0);
-  const grandProfit = lineItems.reduce((sum, l) => sum + lineProfit(l), 0);
+  const subtotal = lineItems.reduce((sum, l) => sum + lineTotal(l), 0);
+  const appliedMoneyDiscount = discountType === 'MONEY' ? Math.min(moneyDiscount, subtotal) : 0;
+  const grandTotal = Math.max(0, subtotal - appliedMoneyDiscount);
+  const grandProfit = lineItems.reduce((sum, l) => sum + lineProfit(l), 0) - appliedMoneyDiscount;
+
+  const discountLabel = (s: Sale) => {
+    if (s.discountType === 'MONEY' && (s.discountAmount ?? 0) > 0) {
+      return `−${formatGHC(s.discountAmount!)} off`;
+    }
+    if (s.discountType === 'FREE_ITEM') return 'Free item';
+    return null;
+  };
 
   const { run: submitForm, loading: submittingSale } = useAsyncAction(async (e: React.FormEvent) => {
     e.preventDefault();
@@ -121,6 +159,22 @@ export default function SalesPage() {
 
     const validLines = lineItems.filter(l => l.itemId && l.quantity > 0);
     if (validLines.length === 0) return setErrorMsg('Add at least one item to sell');
+
+    if (discountType === 'MONEY' && moneyDiscount <= 0) {
+      return setErrorMsg('Enter a money discount amount greater than 0');
+    }
+    if (discountType === 'MONEY' && moneyDiscount > subtotal) {
+      return setErrorMsg('Money discount cannot exceed the sale subtotal');
+    }
+    if (discountType === 'FREE_ITEM') {
+      if (!freeItemId) return setErrorMsg('Select the free item to give away');
+      if (freeQuantity <= 0) return setErrorMsg('Free item quantity must be greater than 0');
+      const freeItem = getItem(freeItemId);
+      if (!freeItem) return setErrorMsg('Invalid free item selected');
+      if (freeQuantity > freeItem.quantity) {
+        return setErrorMsg(`Not enough stock for free item ${freeItem.name} (available: ${freeItem.quantity})`);
+      }
+    }
 
     for (const line of validLines) {
       const item = getItem(line.itemId);
@@ -140,6 +194,16 @@ export default function SalesPage() {
           quantity: Number(l.quantity),
           sellingPrice: Number(l.sellingPrice),
         })),
+        discount:
+          discountType === 'NONE'
+            ? { type: 'NONE' }
+            : discountType === 'MONEY'
+              ? { type: 'MONEY', moneyAmount: Number(moneyDiscount) }
+              : {
+                  type: 'FREE_ITEM',
+                  freeItemId,
+                  freeQuantity: Number(freeQuantity),
+                },
       };
 
       const res = await fetch('/api/stock-out', {
@@ -150,7 +214,7 @@ export default function SalesPage() {
 
       if (res.ok) {
         setIsModalOpen(false);
-        fetchData();
+        refreshSalesData();
       } else {
         const data = await res.json();
         setErrorMsg(data.error || 'Failed to record sale');
@@ -164,7 +228,7 @@ export default function SalesPage() {
     if (!confirm('Are you sure you want to delete this sale record?')) return;
     try {
       const res = await fetch(`/api/stock-out/${id}`, { method: 'DELETE' });
-      if (res.ok) fetchData();
+      if (res.ok) refreshSalesData();
       else alert('Failed to delete sale');
     } catch {
       alert('Error deleting sale');
@@ -178,6 +242,10 @@ export default function SalesPage() {
       notes: '',
     });
     setLineItems([emptyLine()]);
+    setDiscountType('NONE');
+    setMoneyDiscount(0);
+    setFreeItemId('');
+    setFreeQuantity(1);
     setErrorMsg('');
     setIsModalOpen(true);
   };
@@ -200,6 +268,12 @@ export default function SalesPage() {
             <Plus size={16} /> Record Sale
           </button>
         </div>
+
+        {salesError && (
+          <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+            Could not load sales records{salesErrorDetail?.message ? `: ${salesErrorDetail.message}` : ''}.
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-4">
@@ -228,7 +302,8 @@ export default function SalesPage() {
         </div>
 
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="overflow-x-auto">
+          {/* Desktop table */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-sm text-gray-600 whitespace-nowrap">
               <thead className="bg-gray-50 text-xs uppercase font-semibold text-gray-500 border-b border-gray-100">
                 <tr>
@@ -277,6 +352,11 @@ export default function SalesPage() {
                       <td className="px-6 py-4 font-semibold text-slate-900">{s.item?.name}</td>
                       <td className="px-6 py-4 text-slate-700">
                         {s.quantity} {s.item?.unit || 'pcs'}
+                        {discountLabel(s) && (
+                          <span className="ml-2 inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                            {discountLabel(s)}
+                          </span>
+                        )}
                       </td>
                       <td className="px-6 py-4 font-mono">{formatGHC(s.sellingPrice)}</td>
                       <td className="px-6 py-4 font-mono font-bold text-slate-900">{formatGHC(s.totalAmount)}</td>
@@ -307,7 +387,87 @@ export default function SalesPage() {
               </tbody>
             </table>
           </div>
+
+          {/* Mobile panels */}
+          <div className="md:hidden divide-y divide-gray-100">
+            {loading ? (
+              [...Array(3)].map((_, i) => (
+                <div key={i} className="px-4 py-3.5 space-y-2.5 animate-pulse">
+                  <div className="h-4 bg-gray-200 rounded w-3/4"></div>
+                  <div className="flex justify-between">
+                    <div className="h-4 bg-gray-200 rounded w-20"></div>
+                    <div className="h-4 bg-gray-200 rounded w-16"></div>
+                  </div>
+                </div>
+              ))
+            ) : sales.length === 0 ? (
+              <div className="px-4 py-12 text-center text-gray-400">No sales recorded yet.</div>
+            ) : (
+              sales.map(s => (
+                <div key={s.id} className="px-4 py-3.5 hover:bg-gray-50 transition-colors">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <div className="flex-1 min-w-0">
+                      <p className="font-semibold text-slate-900 truncate">{s.item?.name}</p>
+                      {s.customerReference && (
+                        <p className="text-xs text-gray-400 truncate mt-0.5">{s.customerReference}</p>
+                      )}
+                    </div>
+                    {isOwner && (
+                      <ActionButton
+                        onClick={() => deleteSale(s.id)}
+                        loading={deletingSale}
+                        disabled={deletingSale}
+                        className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-50 shrink-0"
+                      >
+                        <Trash2 size={16} />
+                      </ActionButton>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 mt-2">
+                    <div className="min-w-0">
+                      <p className="text-xs text-gray-500 font-medium">
+                        {new Date(s.dispatchedAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+                      </p>
+                      <p className="text-xs text-slate-600 mt-0.5">
+                        {s.quantity} {s.item?.unit || 'pcs'} × {formatGHC(s.sellingPrice)}
+                        {discountLabel(s) && (
+                          <span className="ml-1.5 inline-flex px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                            {discountLabel(s)}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0 text-right">
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 leading-none">Total</p>
+                        <p className="text-sm font-bold text-slate-900 font-mono mt-0.5">{formatGHC(s.totalAmount)}</p>
+                      </div>
+                      {isOwner && (
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 leading-none">Profit</p>
+                          <p className="text-sm font-bold text-emerald-600 font-mono mt-0.5">+{formatGHC(s.profit || 0)}</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
         </div>
+
+        {hasNextPage && (
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={() => fetchNextPage()}
+              disabled={isFetchingNextPage}
+              className="px-5 py-2.5 rounded-xl border border-gray-200 bg-white text-sm font-semibold text-slate-700 hover:bg-gray-50 disabled:opacity-50"
+            >
+              {isFetchingNextPage ? 'Loading…' : 'Load more sales'}
+            </button>
+          </div>
+        )}
 
         {isModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
@@ -463,8 +623,96 @@ export default function SalesPage() {
                   })}
                 </div>
 
+                <div className="mb-6 border-t border-slate-100 pt-4">
+                  <h3 className="font-bold text-slate-900 text-sm uppercase tracking-wider flex items-center gap-2 mb-3">
+                    <Tag className="w-4 h-4 text-amber-600" /> Discount (Optional)
+                  </h3>
+                  <div className="flex flex-wrap gap-2 mb-4">
+                    {([
+                      ['NONE', 'No Discount'],
+                      ['MONEY', 'Money (GH₵)'],
+                      ['FREE_ITEM', 'Free Item'],
+                    ] as const).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => setDiscountType(value)}
+                        className={`px-3 py-2 rounded-xl text-xs font-bold transition-colors ${
+                          discountType === value
+                            ? 'bg-amber-600 text-white shadow-sm'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {discountType === 'MONEY' && (
+                    <div className="bg-amber-50 border border-amber-100 rounded-xl p-4 max-w-xs">
+                      <label className="block text-xs font-bold text-amber-900 uppercase tracking-wider mb-1.5">
+                        Discount Amount (GH₵)
+                      </label>
+                      <NumberInput
+                        min={0}
+                        max={subtotal}
+                        step={0.01}
+                        value={moneyDiscount}
+                        onChange={setMoneyDiscount}
+                        className="w-full px-3 py-2.5 border border-amber-200 rounded-xl text-sm font-mono font-bold bg-white"
+                      />
+                      <p className="text-xs text-amber-700 mt-2">Taken off the total sale amount.</p>
+                    </div>
+                  )}
+
+                  {discountType === 'FREE_ITEM' && (
+                    <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-4 space-y-3">
+                      <p className="text-xs text-emerald-800 font-medium">Give a free item — stock is reduced but no charge to customer.</p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-bold text-emerald-900 uppercase tracking-wider mb-1.5">Free Item</label>
+                          <select
+                            value={freeItemId}
+                            onChange={e => setFreeItemId(e.target.value)}
+                            className="w-full px-3 py-2.5 border border-emerald-200 rounded-xl text-sm font-semibold bg-white"
+                          >
+                            <option value="">Select item...</option>
+                            {items.map(i => (
+                              <option key={i.id} value={i.id}>
+                                {i.name} ({i.quantity} {i.unit} available)
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-emerald-900 uppercase tracking-wider mb-1.5">Quantity</label>
+                          <NumberInput
+                            integer
+                            min={1}
+                            value={freeQuantity}
+                            onChange={setFreeQuantity}
+                            className="w-full px-3 py-2.5 border border-emerald-200 rounded-xl text-sm font-semibold bg-white"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-6 border-t border-gray-100">
                   <div className="bg-slate-50 p-4 rounded-xl space-y-2 flex-1">
+                    {discountType === 'MONEY' && appliedMoneyDiscount > 0 && (
+                      <>
+                        <div className="flex justify-between items-center text-sm">
+                          <span className="text-slate-500">Subtotal</span>
+                          <span className="font-mono text-slate-700">{formatGHC(subtotal)}</span>
+                        </div>
+                        <div className="flex justify-between items-center text-sm">
+                          <span className="text-amber-700 font-semibold">Money Discount</span>
+                          <span className="font-mono text-amber-700">−{formatGHC(appliedMoneyDiscount)}</span>
+                        </div>
+                      </>
+                    )}
                     <div className="flex justify-between items-center">
                       <span className="text-xs font-semibold text-gray-500 uppercase">Total Sale Amount</span>
                       <span className="text-2xl font-bold text-slate-900 font-mono">{formatGHC(grandTotal)}</span>
@@ -494,7 +742,7 @@ export default function SalesPage() {
                       type="submit"
                       loading={submittingSale}
                       loadingText="Saving..."
-                      disabled={submittingSale || grandTotal <= 0}
+                      disabled={submittingSale || lineItems.filter(l => l.itemId && l.quantity > 0).length === 0}
                       className="px-6 py-2.5 text-sm font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-all shadow-sm disabled:opacity-50"
                     >
                       Record Sale
