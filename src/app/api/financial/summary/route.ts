@@ -2,20 +2,9 @@ import { prisma } from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { NextResponse } from 'next/server';
-
-function computeOrderDebt(
-  orders: { status: string; items: { quantityOrdered: number; quantityReceived: number; unitCost: number }[] }[]
-) {
-  return orders
-    .filter(o => o.status === 'PENDING' || o.status === 'PARTIALLY_RECEIVED')
-    .reduce((sum, order) => {
-      const remaining = order.items.reduce(
-        (s, line) => s + (line.quantityOrdered - line.quantityReceived) * line.unitCost,
-        0
-      );
-      return sum + remaining;
-    }, 0);
-}
+import { getInventoryValue } from '@/lib/queries/inventory';
+import { getMonthRange } from '@/lib/queries/sales';
+import { toSupplierDebtRow } from '@/lib/queries/suppliers';
 
 export async function GET(req: Request) {
   try {
@@ -28,33 +17,77 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const month = parseInt(searchParams.get('month') || String(new Date().getMonth() + 1));
     const year = parseInt(searchParams.get('year') || String(new Date().getFullYear()));
+    const range = getMonthRange(year, month);
 
-    const start = new Date(year, month - 1, 1);
-    const end = new Date(year, month, 1);
-
-    const [stockIns, stockOuts, items, pendingOrders, suppliers] = await Promise.all([
-      prisma.stockIn.findMany({ where: { receivedDate: { gte: start, lt: end } } }),
-      prisma.stockOut.findMany({ where: { dispatchedAt: { gte: start, lt: end } } }),
-      prisma.item.findMany(),
+    const [
+      stockInAgg,
+      stockOutAgg,
+      inventoryValue,
+      pendingOrders,
+      suppliers,
+      otherExpenses,
+    ] = await Promise.all([
+      prisma.stockIn.aggregate({
+        where: { receivedDate: { gte: range.start, lt: range.end } },
+        _sum: { totalCost: true },
+      }),
+      prisma.stockOut.aggregate({
+        where: { dispatchedAt: { gte: range.start, lt: range.end } },
+        _sum: { totalAmount: true, profit: true },
+      }),
+      getInventoryValue(),
       prisma.order.findMany({
         where: { status: { in: ['PENDING', 'PARTIALLY_RECEIVED'] } },
-        include: { items: true },
+        select: {
+          id: true,
+          supplierId: true,
+          items: {
+            select: {
+              quantityOrdered: true,
+              quantityReceived: true,
+              unitCost: true,
+            },
+          },
+        },
       }),
       prisma.supplier.findMany({
         orderBy: { name: 'asc' },
-        include: {
+        select: {
+          id: true,
+          name: true,
+          balanceOwed: true,
           orders: {
             where: { status: { in: ['PENDING', 'PARTIALLY_RECEIVED'] } },
-            include: { items: true },
+            select: {
+              status: true,
+              items: {
+                select: {
+                  quantityOrdered: true,
+                  quantityReceived: true,
+                  unitCost: true,
+                },
+              },
+            },
           },
+        },
+      }),
+      prisma.otherExpense.findMany({
+        where: { expenseDate: { gte: range.start, lt: range.end } },
+        orderBy: { expenseDate: 'desc' },
+        select: {
+          id: true,
+          label: true,
+          amount: true,
+          notes: true,
+          expenseDate: true,
+          createdBy: { select: { fullName: true } },
         },
       }),
     ]);
 
-    const totalRevenue = stockOuts.reduce((s, r) => s + r.totalAmount, 0);
-    const totalCommission = stockOuts.reduce((s, r) => s + r.profit, 0);
-    const totalStockReceived = stockIns.reduce((s, r) => s + r.totalCost, 0);
-    const inventoryValue = items.reduce((s, i) => s + i.quantity * i.costPrice, 0);
+    const totalRevenue = stockOutAgg._sum.totalAmount ?? 0;
+    const totalCommission = stockOutAgg._sum.profit ?? 0;
+    const totalStockReceived = stockInAgg._sum.totalCost ?? 0;
     const pendingOrderValue = pendingOrders.reduce((s, o) => {
       const remaining = o.items.reduce(
         (sum, line) => sum + (line.quantityOrdered - line.quantityReceived) * line.unitCost,
@@ -65,20 +98,10 @@ export async function GET(req: Request) {
     const pendingOrderCount = pendingOrders.length;
     const grossMarginPct = totalRevenue > 0 ? (totalCommission / totalRevenue) * 100 : 0;
 
-    const supplierDebts = suppliers.map(({ orders, ...supplier }) => {
-      const orderDebt = computeOrderDebt(orders);
-      const amountOwed = Math.max(0, (supplier.balanceOwed ?? 0) + orderDebt);
-      return {
-        id: supplier.id,
-        name: supplier.name,
-        balanceOwed: supplier.balanceOwed ?? 0,
-        orderDebt,
-        amountOwed,
-      };
-    });
-
+    const supplierDebts = suppliers.map(({ orders, ...supplier }) => toSupplierDebtRow(supplier, orders));
     const totalOutstandingDebt = supplierDebts.reduce((s, sup) => s + sup.amountOwed, 0);
     const suppliersWithDebt = supplierDebts.filter(s => s.amountOwed > 0);
+    const totalOtherExpenses = otherExpenses.reduce((s, e) => s + e.amount, 0);
 
     return NextResponse.json({
       month,
@@ -86,11 +109,13 @@ export async function GET(req: Request) {
       totalRevenue,
       totalCommission,
       totalStockReceived,
+      totalOtherExpenses,
+      otherExpenses,
       inventoryValue,
       pendingOrderValue,
       pendingOrderCount,
       grossMarginPct,
-      netCashFlow: totalRevenue - totalStockReceived,
+      netCashFlow: totalRevenue - totalStockReceived - totalOtherExpenses,
       totalOutstandingDebt,
       suppliersWithDebt,
     });

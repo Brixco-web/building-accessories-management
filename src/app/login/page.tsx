@@ -26,7 +26,9 @@ export default function LoginPage() {
     if (result?.error) {
       setError("Invalid username or password. Please try again.");
     } else {
-      router.push("/");
+      const sessionRes = await fetch('/api/auth/session');
+      const sessionData = sessionRes.ok ? await sessionRes.json() : null;
+      router.push(sessionData?.user?.mustChangePassword ? '/change-password' : '/');
       router.refresh();
     }
   });

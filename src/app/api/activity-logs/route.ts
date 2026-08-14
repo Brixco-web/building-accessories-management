@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { NextResponse } from 'next/server';
 import { ActionType, Prisma } from '@prisma/client';
+import { parseCursor, parseLimit } from '@/lib/queries/pagination';
 
 export async function GET(req: Request) {
   try {
@@ -11,7 +12,8 @@ export async function GET(req: Request) {
     if (session.user.role !== 'OWNER') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
     const url = new URL(req.url);
-    const limit = url.searchParams.get('limit');
+    const limit = parseLimit(url.searchParams, 50);
+    const cursor = parseCursor(url.searchParams);
     const action = url.searchParams.get('action');
     const userId = url.searchParams.get('userId');
     const search = url.searchParams.get('search');
@@ -44,12 +46,25 @@ export async function GET(req: Request) {
 
     const logs = await prisma.activityLog.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
-      take: limit ? parseInt(limit) : 200,
-      include: { user: true },
+      take: limit + 1,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        action: true,
+        details: true,
+        quantityChange: true,
+        createdAt: true,
+        userId: true,
+        user: { select: { fullName: true } },
+      },
     });
 
-    return NextResponse.json(logs);
+    const hasMore = logs.length > limit;
+    const data = hasMore ? logs.slice(0, limit) : logs;
+    const nextCursor = hasMore ? data[data.length - 1]?.id ?? null : null;
+
+    return NextResponse.json({ data, nextCursor, hasMore });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'An error occurred';
     return NextResponse.json({ error: message }, { status: 500 });

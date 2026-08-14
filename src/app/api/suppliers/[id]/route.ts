@@ -2,37 +2,66 @@ import { prisma } from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { NextResponse } from 'next/server';
+import { computeAmountOwed } from '@/lib/queries/suppliers';
+import { parseLimit } from '@/lib/queries/pagination';
 
-function computeAmountOwed(
-  orders: { status: string; items: { quantityOrdered: number; quantityReceived: number; unitCost: number }[] }[]
-) {
-  return orders
-    .filter(o => o.status === 'PENDING' || o.status === 'PARTIALLY_RECEIVED')
-    .reduce((sum, order) => {
-      const remaining = order.items.reduce(
-        (s, line) => s + (line.quantityOrdered - line.quantityReceived) * line.unitCost,
-        0
-      );
-      return sum + remaining;
-    }, 0);
-}
-
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
     const session = await getServerSession(authOptions);
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const { searchParams } = new URL(req.url);
+    const ordersLimit = parseLimit(searchParams, 20, 50);
+    const stockInsLimit = parseLimit(searchParams, 20, 50);
 
     const supplier = await prisma.supplier.findUnique({
       where: { id },
       include: {
         orders: {
           orderBy: { createdAt: 'desc' },
-          include: { items: { include: { item: true } }, createdBy: true },
+          take: ordersLimit,
+          select: {
+            id: true,
+            orderNumber: true,
+            orderDate: true,
+            expectedDate: true,
+            status: true,
+            notes: true,
+            totalCost: true,
+            items: {
+              select: {
+                id: true,
+                quantityOrdered: true,
+                quantityReceived: true,
+                unitCost: true,
+                totalCost: true,
+                item: { select: { id: true, name: true, unit: true } },
+              },
+            },
+            createdBy: { select: { fullName: true } },
+          },
         },
         stockIns: {
           orderBy: { receivedDate: 'desc' },
-          include: { items: { include: { item: true } }, createdBy: true },
+          take: stockInsLimit,
+          select: {
+            id: true,
+            referenceNumber: true,
+            receivedDate: true,
+            totalCost: true,
+            notes: true,
+            items: {
+              select: {
+                id: true,
+                quantity: true,
+                unitCost: true,
+                totalCost: true,
+                item: { select: { id: true, name: true, unit: true } },
+              },
+            },
+            createdBy: { select: { fullName: true } },
+          },
         },
         items: { select: { id: true, name: true, quantity: true, unit: true, costPrice: true } },
         _count: { select: { orders: true, stockIns: true, items: true } },
@@ -41,9 +70,29 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 
     if (!supplier) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-    const orderDebt = computeAmountOwed(supplier.orders);
-    const amountOwed = Math.max(0, (supplier.balanceOwed ?? 0) + orderDebt);
-    const totalPurchased = supplier.stockIns.reduce((s, si) => s + si.totalCost, 0);
+    const pendingOrders = await prisma.order.findMany({
+      where: {
+        supplierId: id,
+        status: { in: ['PENDING', 'PARTIALLY_RECEIVED'] },
+      },
+      select: {
+        status: true,
+        items: {
+          select: {
+            quantityOrdered: true,
+            quantityReceived: true,
+            unitCost: true,
+          },
+        },
+      },
+    });
+
+    const amountOwed = computeAmountOwed(supplier.balanceOwed ?? 0, pendingOrders);
+    const totalPurchasedAgg = await prisma.stockIn.aggregate({
+      where: { supplierId: id },
+      _sum: { totalCost: true },
+    });
+    const totalPurchased = totalPurchasedAgg._sum.totalCost ?? 0;
 
     const paymentLogs = await prisma.activityLog.findMany({
       where: {
@@ -52,7 +101,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       },
       orderBy: { createdAt: 'desc' },
       take: 20,
-      include: { user: true },
+      select: {
+        id: true,
+        details: true,
+        createdAt: true,
+        user: { select: { fullName: true } },
+      },
     }).catch(() => [] as Awaited<ReturnType<typeof prisma.activityLog.findMany>>);
 
     const activity = [

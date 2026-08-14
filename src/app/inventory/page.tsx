@@ -1,13 +1,16 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import AppShell from '@/components/AppShell';
 import NumberInput from '@/components/NumberInput';
 import PaymentModal, { PaymentContext } from '@/components/PaymentModal';
 import ActionButton from '@/components/ActionButton';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { useSession } from 'next-auth/react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { fetchJson } from '@/lib/api/client';
+import { queryKeys, staleTimes } from '@/lib/api/query-keys';
 import { Search, Plus, Edit2, Trash2, X, PackagePlus } from 'lucide-react';
 
 type Category = {
@@ -40,11 +43,35 @@ const formatGHC = (amount: number) => `GH₵ ${amount.toLocaleString('en-GH', { 
 export default function InventoryPage() {
   const { data: session } = useSession();
   const isOwner = session?.user?.role === 'OWNER';
+  const queryClient = useQueryClient();
 
-  const [items, setItems] = useState<Item[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data: items = [], isLoading: itemsLoading } = useQuery({
+    queryKey: queryKeys.items('full'),
+    queryFn: () => fetchJson<Item[]>('/api/items'),
+    staleTime: staleTimes.itemsFull,
+  });
+
+  const { data: categories = [], isLoading: categoriesLoading } = useQuery({
+    queryKey: queryKeys.categories,
+    queryFn: () => fetchJson<Category[]>('/api/categories'),
+    staleTime: staleTimes.categories,
+  });
+
+  const { data: suppliers = [], isLoading: suppliersLoading } = useQuery({
+    queryKey: queryKeys.suppliers('summary'),
+    queryFn: () => fetchJson<Supplier[]>('/api/suppliers?mode=summary'),
+    staleTime: staleTimes.suppliersSummary,
+  });
+
+  const loading = itemsLoading || categoriesLoading || suppliersLoading;
+
+  const refreshInventoryData = () => {
+    queryClient.invalidateQueries({ queryKey: queryKeys.items('full') });
+    queryClient.invalidateQueries({ queryKey: queryKeys.items('picker') });
+    queryClient.invalidateQueries({ queryKey: queryKeys.categories });
+    queryClient.invalidateQueries({ queryKey: queryKeys.suppliers('summary') });
+    queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+  };
 
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
@@ -81,53 +108,6 @@ export default function InventoryPage() {
     location: ''
   });
 
-  const fetchItems = async () => {
-    try {
-      const res = await fetch('/api/items');
-      if (res.ok) {
-        const data = await res.json();
-        setItems(data);
-      } else {
-        const err = await res.json().catch(() => ({}));
-        console.error('Failed to fetch items:', err.error || res.statusText);
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const fetchCategories = async () => {
-    try {
-      const res = await fetch('/api/categories');
-      if (res.ok) {
-        const data = await res.json();
-        setCategories(data);
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const fetchSuppliers = async () => {
-    try {
-      const res = await fetch('/api/suppliers');
-      if (res.ok) {
-        const data = await res.json();
-        setSuppliers(data);
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  useEffect(() => {
-    let ignore = false;
-    Promise.all([fetchItems(), fetchCategories(), fetchSuppliers()]).then(() => {
-      if (!ignore) setLoading(false);
-    });
-    return () => { ignore = true; };
-  }, []);
-
   const filteredItems = useMemo(() => {
     return items.filter(item => {
       const matchesSearch = item.name.toLowerCase().includes(search.toLowerCase());
@@ -156,7 +136,7 @@ export default function InventoryPage() {
         if (res.ok) {
           const newCat = await res.json();
           finalCategoryId = newCat.id;
-          await fetchCategories();
+          queryClient.invalidateQueries({ queryKey: queryKeys.categories });
         } else {
           alert('Failed to create category');
           return;
@@ -177,7 +157,8 @@ export default function InventoryPage() {
         if (res.ok) {
           const newSupplier = await res.json();
           finalSupplierId = newSupplier.id;
-          await fetchSuppliers();
+          queryClient.invalidateQueries({ queryKey: queryKeys.suppliers('summary') });
+          queryClient.invalidateQueries({ queryKey: queryKeys.suppliers('full') });
         } else {
           alert('Failed to create supplier');
           return;
@@ -212,7 +193,7 @@ export default function InventoryPage() {
       });
       if (res.ok) {
         const savedItem = await res.json();
-        await fetchItems();
+        refreshInventoryData();
         setIsAddModalOpen(false);
         setIsEditModalOpen(false);
         setItemToEdit(null);
@@ -247,7 +228,7 @@ export default function InventoryPage() {
     try {
       const res = await fetch(`/api/items/${itemToDelete.id}`, { method: 'DELETE' });
       if (res.ok) {
-        await fetchItems();
+        refreshInventoryData();
         closeModals();
       } else {
         alert('Failed to delete item');
@@ -403,14 +384,14 @@ export default function InventoryPage() {
 
           if (!patchRes.ok) {
             alert('Stock added but failed to update prices');
-            await fetchItems();
+            refreshInventoryData();
             closeModals();
             return;
           }
         }
       }
 
-      await fetchItems();
+      refreshInventoryData();
       setIsRestockModalOpen(false);
       setItemToRestock(null);
 
@@ -482,7 +463,8 @@ export default function InventoryPage() {
         </div>
 
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="overflow-x-auto -webkit-overflow-scrolling-touch">
+          {/* Desktop table */}
+          <div className="hidden md:block overflow-x-auto -webkit-overflow-scrolling-touch">
             <table className="w-full text-left text-sm whitespace-nowrap">
               <thead className="bg-slate-50 text-xs uppercase font-bold text-slate-500 border-b border-gray-100">
                 <tr>
@@ -548,6 +530,66 @@ export default function InventoryPage() {
                 )}
               </tbody>
             </table>
+          </div>
+
+          {/* Mobile panels — 2 rows per item, no category */}
+          <div className="md:hidden divide-y divide-gray-100">
+            {loading ? (
+              [...Array(5)].map((_, i) => (
+                <div key={i} className="px-4 py-3.5 space-y-2.5 animate-pulse">
+                  <div className="flex items-center gap-2">
+                    <div className="h-8 w-8 bg-gray-200 rounded-lg shrink-0"></div>
+                    <div className="h-4 bg-gray-200 rounded flex-1"></div>
+                  </div>
+                  <div className="flex items-center justify-between pl-10">
+                    <div className="h-6 bg-gray-200 rounded-full w-24"></div>
+                    <div className="h-4 bg-gray-200 rounded w-20"></div>
+                  </div>
+                </div>
+              ))
+            ) : filteredItems.length === 0 ? (
+              <div className="px-4 py-12 text-center text-gray-400 text-sm">No items found.</div>
+            ) : (
+              filteredItems.map(item => (
+                <div key={item.id} className="px-4 py-3.5 hover:bg-slate-50/70 transition-colors">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <button
+                      onClick={() => openRestockModal(item)}
+                      title="Quick restock"
+                      className="inline-flex items-center justify-center p-1.5 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors shrink-0"
+                    >
+                      <PackagePlus size={16} />
+                    </button>
+                    <p className="flex-1 min-w-0 font-semibold text-slate-900 truncate">{item.name}</p>
+                    {isOwner && (
+                      <div className="flex gap-0.5 shrink-0">
+                        <button onClick={() => openEditModal(item)} className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors">
+                          <Edit2 size={15} />
+                        </button>
+                        <button onClick={() => { setItemToDelete(item); setIsDeleteModalOpen(true); }} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 mt-2 pl-10">
+                    <div className="min-w-0">{renderBadge(item.quantity, item.minThreshold, item.unit)}</div>
+                    <div className="flex items-center gap-3 shrink-0 text-right">
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 leading-none">Sell</p>
+                        <p className="text-sm font-semibold text-slate-900 font-mono mt-0.5">{formatGHC(item.sellingPrice)}</p>
+                      </div>
+                      {isOwner && (
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 leading-none">Cost</p>
+                          <p className="text-sm text-slate-500 font-mono mt-0.5">{formatGHC(item.costPrice)}</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
 
@@ -775,8 +817,8 @@ export default function InventoryPage() {
       <PaymentModal
         open={!!paymentContext}
         payment={paymentContext}
-        onClose={() => setPaymentContext(null)}
-        onComplete={() => setPaymentContext(null)}
+        onClose={() => { setPaymentContext(null); refreshInventoryData(); }}
+        onComplete={() => { setPaymentContext(null); refreshInventoryData(); }}
       />
     </AppShell>
   );

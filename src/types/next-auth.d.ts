@@ -8,6 +8,7 @@ declare module "next-auth" {
       fullName: string;
       email: string;
       role: "OWNER" | "STAFF";
+      mustChangePassword: boolean;
       name?: string | null;
       image?: string | null;
     };
@@ -18,6 +19,7 @@ declare module "next-auth" {
     username: string;
     fullName: string;
     role: "OWNER" | "STAFF";
+    mustChangePassword?: boolean;
   }
 }
 
@@ -27,5 +29,6 @@ declare module "next-auth/jwt" {
     username: string;
     fullName: string;
     role: "OWNER" | "STAFF";
+    mustChangePassword?: boolean;
   }
 }

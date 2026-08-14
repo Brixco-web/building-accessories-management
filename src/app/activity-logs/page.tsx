@@ -1,8 +1,11 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
 import AppShell from '@/components/AppShell';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { fetchJson, normalizePaginated, PaginatedResponse } from '@/lib/api/client';
+import { queryKeys, staleTimes } from '@/lib/api/query-keys';
 import { Activity, Search, X } from 'lucide-react';
 
 interface ActivityLog {
@@ -42,54 +45,80 @@ const ACTION_OPTIONS = [
   { value: 'STOCK_OUT_DELETED', label: 'Stock Out Deleted' },
 ];
 
+function buildLogFilters(
+  search: string,
+  actionFilter: string,
+  userFilter: string,
+  dateFrom: string,
+  dateTo: string
+): Record<string, string> {
+  const filters: Record<string, string> = {};
+  if (search) filters.search = search;
+  if (actionFilter !== 'ALL') filters.action = actionFilter;
+  if (userFilter !== 'ALL') filters.userId = userFilter;
+  if (dateFrom) filters.from = dateFrom;
+  if (dateTo) filters.to = dateTo;
+  return filters;
+}
+
+function buildLogsUrl(filters: Record<string, string>, cursor?: string | null) {
+  const params = new URLSearchParams({ limit: '50' });
+  Object.entries(filters).forEach(([key, value]) => params.set(key, value));
+  if (cursor) params.set('cursor', cursor);
+  return `/api/activity-logs?${params}`;
+}
+
 export default function ActivityLogsPage() {
   const { data: session, status } = useSession();
-  const [logs, setLogs] = useState<ActivityLog[]>([]);
-  const [users, setUsers] = useState<UserOption[]>([]);
-  const [loading, setLoading] = useState(true);
+  const isOwner = session?.user?.role === 'OWNER';
 
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [actionFilter, setActionFilter] = useState('ALL');
   const [userFilter, setUserFilter] = useState('ALL');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search), search ? 300 : 0);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const logFilters = useMemo(
+    () => buildLogFilters(debouncedSearch, actionFilter, userFilter, dateFrom, dateTo),
+    [debouncedSearch, actionFilter, userFilter, dateFrom, dateTo]
+  );
+
   const hasFilters = search || actionFilter !== 'ALL' || userFilter !== 'ALL' || dateFrom || dateTo;
 
-  const fetchLogs = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({ limit: '200' });
-      if (search) params.set('search', search);
-      if (actionFilter !== 'ALL') params.set('action', actionFilter);
-      if (userFilter !== 'ALL') params.set('userId', userFilter);
-      if (dateFrom) params.set('from', dateFrom);
-      if (dateTo) params.set('to', dateTo);
+  const { data: users = [] } = useQuery({
+    queryKey: queryKeys.users,
+    queryFn: () => fetchJson<UserOption[]>('/api/users'),
+    enabled: isOwner,
+    staleTime: staleTimes.default,
+  });
 
-      const res = await fetch(`/api/activity-logs?${params}`);
-      if (res.ok) {
-        setLogs(await res.json());
-      }
-    } catch (error) {
-      console.error('Error fetching activity logs:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, [search, actionFilter, userFilter, dateFrom, dateTo]);
+  const {
+    data: logPages,
+    isLoading: loading,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
+    queryKey: queryKeys.activityLogs(logFilters),
+    queryFn: async ({ pageParam }) => {
+      const payload = await fetchJson<PaginatedResponse<ActivityLog> | ActivityLog[]>(
+        buildLogsUrl(logFilters, pageParam)
+      );
+      return normalizePaginated(payload);
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: lastPage => (lastPage.hasMore ? lastPage.nextCursor ?? undefined : undefined),
+    enabled: isOwner,
+    staleTime: staleTimes.default,
+  });
 
-  useEffect(() => {
-    if (session?.user?.role !== 'OWNER') return;
-    fetch('/api/users')
-      .then(res => res.ok ? res.json() : [])
-      .then(data => setUsers(data))
-      .catch(() => setUsers([]));
-  }, [session]);
-
-  useEffect(() => {
-    if (session?.user?.role !== 'OWNER') return;
-    const timer = setTimeout(fetchLogs, search ? 300 : 0);
-    return () => clearTimeout(timer);
-  }, [session, fetchLogs, search]);
+  const logs = logPages?.pages.flatMap(page => page.data) ?? [];
 
   const clearFilters = () => {
     setSearch('');
@@ -134,7 +163,7 @@ export default function ActivityLogsPage() {
     );
   }
 
-  if (session?.user?.role !== 'OWNER') {
+  if (!isOwner) {
     return (
       <AppShell>
         <div className="p-6 flex items-center justify-center h-[80vh]">
@@ -241,43 +270,80 @@ export default function ActivityLogsPage() {
               <p>{hasFilters ? 'No logs match your filters.' : 'No activity logs found.'}</p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm whitespace-nowrap">
-                <thead className="bg-gray-50/50 text-gray-600 border-b border-gray-100">
-                  <tr>
-                    <th className="px-6 py-4 font-medium">Date & Time</th>
-                    <th className="px-6 py-4 font-medium">Staff Member</th>
-                    <th className="px-6 py-4 font-medium">Action</th>
-                    <th className="px-6 py-4 font-medium w-full">Description</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {logs.map((log) => (
-                    <tr key={log.id} className="hover:bg-gray-50/50 transition-colors">
-                      <td className="px-6 py-4 text-gray-500">
-                        {new Date(log.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                      </td>
-                      <td className="px-6 py-4 font-medium text-gray-900">
-                        {log.user?.fullName || 'System'}
-                      </td>
-                      <td className="px-6 py-4">
-                        <span className={`px-2.5 py-1 text-[11px] font-medium border rounded-full ${getActionBadgeColor(log.action)}`}>
-                          {log.action.replace(/_/g, ' ')}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 text-gray-600 whitespace-normal min-w-[300px]">
-                        {log.details}
-                      </td>
+            <>
+              {/* Desktop table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-sm whitespace-nowrap">
+                  <thead className="bg-gray-50/50 text-gray-600 border-b border-gray-100">
+                    <tr>
+                      <th className="px-6 py-4 font-medium">Date & Time</th>
+                      <th className="px-6 py-4 font-medium">Staff Member</th>
+                      <th className="px-6 py-4 font-medium">Action</th>
+                      <th className="px-6 py-4 font-medium w-full">Description</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {logs.map((log) => (
+                      <tr key={log.id} className="hover:bg-gray-50/50 transition-colors">
+                        <td className="px-6 py-4 text-gray-500">
+                          {new Date(log.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                        </td>
+                        <td className="px-6 py-4 font-medium text-gray-900">
+                          {log.user?.fullName || 'System'}
+                        </td>
+                        <td className="px-6 py-4">
+                          <span className={`px-2.5 py-1 text-[11px] font-medium border rounded-full ${getActionBadgeColor(log.action)}`}>
+                            {log.action.replace(/_/g, ' ')}
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 text-gray-600 whitespace-normal min-w-[300px]">
+                          {log.details}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile panels */}
+              <div className="md:hidden divide-y divide-gray-100">
+                {logs.map((log) => (
+                  <div key={log.id} className="px-4 py-3.5 hover:bg-gray-50/50 transition-colors">
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <p className="font-medium text-gray-900 truncate">{log.user?.fullName || 'System'}</p>
+                      <span className={`px-2 py-0.5 text-[10px] font-medium border rounded-full shrink-0 ${getActionBadgeColor(log.action)}`}>
+                        {log.action.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                    <div className="mt-2 space-y-1">
+                      <p className="text-xs text-gray-500">
+                        {new Date(log.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                      </p>
+                      <p className="text-sm text-gray-600 leading-snug">{log.details}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
           )}
         </div>
 
         {!loading && logs.length > 0 && (
-          <p className="text-xs text-slate-400 text-center">Showing {logs.length} log{logs.length !== 1 ? 's' : ''}</p>
+          <div className="space-y-3">
+            <p className="text-xs text-slate-400 text-center">Showing {logs.length} log{logs.length !== 1 ? 's' : ''}</p>
+            {hasNextPage && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => fetchNextPage()}
+                  disabled={isFetchingNextPage}
+                  className="px-5 py-2.5 rounded-xl border border-gray-200 bg-white text-sm font-semibold text-slate-700 hover:bg-gray-50 disabled:opacity-50"
+                >
+                  {isFetchingNextPage ? 'Loading…' : 'Load more logs'}
+                </button>
+              </div>
+            )}
+          </div>
         )}
       </div>
     </AppShell>
