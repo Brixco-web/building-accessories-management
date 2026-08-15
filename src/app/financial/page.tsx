@@ -8,7 +8,8 @@ import AddOtherExpenseModal from '@/components/AddOtherExpenseModal';
 import ActionButton from '@/components/ActionButton';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys, staleTimes } from '@/lib/api/query-keys';
-import { DollarSign, TrendingUp, Package, ShoppingCart, Clock, Wallet, ChevronRight, Receipt, Plus, Trash2 } from 'lucide-react';
+import ReportModal from '@/components/ReportModal';
+import { DollarSign, TrendingUp, Package, ShoppingCart, Clock, Wallet, ChevronRight, Receipt, Plus, Trash2, FileText, Download } from 'lucide-react';
 
 type SupplierDebt = {
   id: string;
@@ -57,6 +58,7 @@ export default function FinancialPage() {
   const [month, setMonth] = useState(String(new Date().getMonth() + 1));
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const [showAddExpense, setShowAddExpense] = useState(false);
+  const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const monthNum = parseInt(month);
@@ -122,13 +124,21 @@ export default function FinancialPage() {
             <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Financial Overview</h1>
             <p className="text-sm text-slate-500 mt-0.5">Revenue, profit, inventory value, and outstanding debt</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <select value={month} onChange={e => setMonth(e.target.value)} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold bg-white">
               {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
             </select>
             <select value={year} onChange={e => setYear(e.target.value)} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold bg-white">
               {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
             </select>
+            <button
+              type="button"
+              onClick={() => setIsReportModalOpen(true)}
+              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm rounded-xl font-bold transition-all shadow-sm flex items-center gap-2"
+            >
+              <FileText size={16} />
+              Generate PDF Report
+            </button>
           </div>
         </div>
 
@@ -285,6 +295,13 @@ export default function FinancialPage() {
         year={year}
         onClose={() => setShowAddExpense(false)}
         onComplete={refreshFinancialData}
+      />
+
+      <ReportModal
+        open={isReportModalOpen}
+        onClose={() => setIsReportModalOpen(false)}
+        initialMonth={month}
+        initialYear={year}
       />
     </AppShell>
   );

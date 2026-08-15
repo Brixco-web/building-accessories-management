@@ -7,7 +7,8 @@ import { fetchJson } from '@/lib/api/client';
 import { queryKeys, staleTimes } from '@/lib/api/query-keys';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Download, FileText } from 'lucide-react';
+import { Download, FileText, Calendar } from 'lucide-react';
+import ReportModal from '@/components/ReportModal';
 
 interface ReportData {
   totalStockReceivedQty: number;
@@ -36,6 +37,7 @@ const formatGhc = (n: number) => `GH₵ ${n.toLocaleString('en-GH', { minimumFra
 export default function ReportsPage() {
   const [month, setMonth] = useState((new Date().getMonth() + 1).toString());
   const [year, setYear] = useState(new Date().getFullYear().toString());
+  const [isModalOpen, setIsModalOpen] = useState(false);
 
   const monthNum = parseInt(month);
   const yearNum = parseInt(year);
@@ -154,7 +156,14 @@ export default function ReportsPage() {
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm rounded-xl font-medium transition-colors disabled:opacity-50 flex items-center gap-2"
             >
               <Download className="w-4 h-4" />
-              Download PDF Report
+              Download Quick PDF
+            </button>
+            <button
+              onClick={() => setIsModalOpen(true)}
+              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-sm rounded-xl font-medium transition-colors flex items-center gap-2"
+            >
+              <Calendar className="w-4 h-4 text-blue-400" />
+              Custom Date Report Generator
             </button>
           </div>
         </div>
@@ -299,6 +308,13 @@ export default function ReportsPage() {
           </div>
         )}
       </div>
+
+      <ReportModal
+        open={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        initialMonth={month}
+        initialYear={year}
+      />
     </AppShell>
   );
 }
