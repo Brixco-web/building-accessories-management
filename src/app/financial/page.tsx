@@ -133,26 +133,26 @@ export default function FinancialPage() {
         </div>
 
         {loading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
             {[...Array(8)].map((_, i) => (
-              <div key={i} className="bg-white rounded-2xl border border-gray-100 p-5 animate-pulse">
-                <div className="h-4 bg-gray-200 rounded w-24 mb-3"></div>
-                <div className="h-8 bg-gray-200 rounded w-32"></div>
+              <div key={i} className="bg-white rounded-xl sm:rounded-2xl border border-gray-100 p-3 sm:p-5 animate-pulse">
+                <div className="h-3 sm:h-4 bg-gray-200 rounded w-16 sm:w-24 mb-2 sm:mb-3"></div>
+                <div className="h-5 sm:h-8 bg-gray-200 rounded w-20 sm:w-32"></div>
               </div>
             ))}
           </div>
         ) : data ? (
           <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
               {cards.map(({ label, value, icon: Icon, color }) => (
-                <div key={label} className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm">
-                  <div className="flex items-center gap-3 mb-3">
-                    <div className={`p-2.5 rounded-xl ${color}`}>
-                      <Icon size={18} />
+                <div key={label} className="bg-white rounded-xl sm:rounded-2xl border border-gray-100 p-3 sm:p-5 shadow-sm flex flex-col justify-between">
+                  <div className="flex items-center gap-2 sm:gap-3 mb-2 sm:mb-3">
+                    <div className={`p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl shrink-0 ${color}`}>
+                      <Icon className="w-3.5 h-3.5 sm:w-[18px] sm:h-[18px]" />
                     </div>
-                    <p className="text-xs font-bold uppercase tracking-wider text-slate-500">{label}</p>
+                    <p className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-slate-500 line-clamp-1 leading-tight">{label}</p>
                   </div>
-                  <p className="text-xl font-bold text-slate-900 font-mono">{value}</p>
+                  <p className="text-sm sm:text-xl font-bold text-slate-900 font-mono tracking-tight">{value}</p>
                 </div>
               ))}
             </div>

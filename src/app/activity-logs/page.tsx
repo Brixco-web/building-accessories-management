@@ -252,7 +252,7 @@ export default function ActivityLogsPage() {
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden flex flex-col">
           {loading ? (
             <div className="p-6 space-y-4 animate-pulse">
               {[1, 2, 3, 4, 5].map((i) => (
@@ -270,33 +270,33 @@ export default function ActivityLogsPage() {
               <p>{hasFilters ? 'No logs match your filters.' : 'No activity logs found.'}</p>
             </div>
           ) : (
-            <>
+            <div className="overflow-y-auto max-h-[60vh] sm:max-h-[560px] divide-y divide-gray-100">
               {/* Desktop table */}
-              <div className="hidden md:block overflow-x-auto">
+              <div className="hidden md:block">
                 <table className="w-full text-left text-sm whitespace-nowrap">
-                  <thead className="bg-gray-50/50 text-gray-600 border-b border-gray-100">
+                  <thead className="bg-gray-50/95 backdrop-blur-sm text-gray-600 border-b border-gray-100 sticky top-0 z-10 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
                     <tr>
-                      <th className="px-6 py-4 font-medium">Date & Time</th>
-                      <th className="px-6 py-4 font-medium">Staff Member</th>
-                      <th className="px-6 py-4 font-medium">Action</th>
-                      <th className="px-6 py-4 font-medium w-full">Description</th>
+                      <th className="px-6 py-3.5 font-semibold text-xs uppercase tracking-wider text-slate-500">Date & Time</th>
+                      <th className="px-6 py-3.5 font-semibold text-xs uppercase tracking-wider text-slate-500">Staff Member</th>
+                      <th className="px-6 py-3.5 font-semibold text-xs uppercase tracking-wider text-slate-500">Action</th>
+                      <th className="px-6 py-3.5 font-semibold text-xs uppercase tracking-wider text-slate-500 w-full">Description</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
                     {logs.map((log) => (
                       <tr key={log.id} className="hover:bg-gray-50/50 transition-colors">
-                        <td className="px-6 py-4 text-gray-500">
+                        <td className="px-6 py-3.5 text-gray-500 text-xs">
                           {new Date(log.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
                         </td>
-                        <td className="px-6 py-4 font-medium text-gray-900">
+                        <td className="px-6 py-3.5 font-semibold text-gray-900 text-sm">
                           {log.user?.fullName || 'System'}
                         </td>
-                        <td className="px-6 py-4">
-                          <span className={`px-2.5 py-1 text-[11px] font-medium border rounded-full ${getActionBadgeColor(log.action)}`}>
+                        <td className="px-6 py-3.5">
+                          <span className={`px-2.5 py-1 text-[11px] font-semibold border rounded-full ${getActionBadgeColor(log.action)}`}>
                             {log.action.replace(/_/g, ' ')}
                           </span>
                         </td>
-                        <td className="px-6 py-4 text-gray-600 whitespace-normal min-w-[300px]">
+                        <td className="px-6 py-3.5 text-gray-600 text-sm whitespace-normal min-w-[300px]">
                           {log.details}
                         </td>
                       </tr>
@@ -310,41 +310,40 @@ export default function ActivityLogsPage() {
                 {logs.map((log) => (
                   <div key={log.id} className="px-4 py-3.5 hover:bg-gray-50/50 transition-colors">
                     <div className="flex items-center justify-between gap-2 min-w-0">
-                      <p className="font-medium text-gray-900 truncate">{log.user?.fullName || 'System'}</p>
-                      <span className={`px-2 py-0.5 text-[10px] font-medium border rounded-full shrink-0 ${getActionBadgeColor(log.action)}`}>
+                      <p className="font-semibold text-gray-900 truncate text-sm">{log.user?.fullName || 'System'}</p>
+                      <span className={`px-2 py-0.5 text-[10px] font-semibold border rounded-full shrink-0 ${getActionBadgeColor(log.action)}`}>
                         {log.action.replace(/_/g, ' ')}
                       </span>
                     </div>
-                    <div className="mt-2 space-y-1">
-                      <p className="text-xs text-gray-500">
+                    <div className="mt-1.5 space-y-1">
+                      <p className="text-[11px] text-gray-400">
                         {new Date(log.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
                       </p>
-                      <p className="text-sm text-gray-600 leading-snug">{log.details}</p>
+                      <p className="text-xs text-gray-600 leading-relaxed">{log.details}</p>
                     </div>
                   </div>
                 ))}
               </div>
-            </>
+            </div>
           )}
-        </div>
 
-        {!loading && logs.length > 0 && (
-          <div className="space-y-3">
-            <p className="text-xs text-slate-400 text-center">Showing {logs.length} log{logs.length !== 1 ? 's' : ''}</p>
-            {hasNextPage && (
-              <div className="flex justify-center">
+          {/* Footer bar */}
+          {!loading && logs.length > 0 && (
+            <div className="px-5 py-3 border-t border-gray-100 bg-gray-50/50 flex flex-col sm:flex-row items-center justify-between gap-2">
+              <p className="text-xs text-slate-500 font-medium">Showing {logs.length} log{logs.length !== 1 ? 's' : ''}</p>
+              {hasNextPage && (
                 <button
                   type="button"
                   onClick={() => fetchNextPage()}
                   disabled={isFetchingNextPage}
-                  className="px-5 py-2.5 rounded-xl border border-gray-200 bg-white text-sm font-semibold text-slate-700 hover:bg-gray-50 disabled:opacity-50"
+                  className="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-slate-700 hover:bg-gray-100 shadow-sm disabled:opacity-50 transition-colors"
                 >
                   {isFetchingNextPage ? 'Loading…' : 'Load more logs'}
                 </button>
-              </div>
-            )}
-          </div>
-        )}
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </AppShell>
   );

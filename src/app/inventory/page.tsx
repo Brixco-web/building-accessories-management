@@ -116,6 +116,24 @@ export default function InventoryPage() {
     });
   }, [items, search, categoryFilter]);
 
+  const closeModals = () => {
+    setIsAddModalOpen(false);
+    setIsEditModalOpen(false);
+    setIsDeleteModalOpen(false);
+    setIsRestockModalOpen(false);
+    setItemToEdit(null);
+    setItemToDelete(null);
+    setItemToRestock(null);
+    setRestockForm({
+      quantity: 1,
+      costPrice: 0,
+      sellingPrice: 0,
+      supplierId: '',
+      mode: 'existing',
+      newItemName: '',
+    });
+  };
+
   const handleFormChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
@@ -256,24 +274,6 @@ export default function InventoryPage() {
       minThreshold: item.minThreshold, location: item.location || ''
     });
     setIsEditModalOpen(true);
-  };
-
-  const closeModals = () => {
-    setIsAddModalOpen(false);
-    setIsEditModalOpen(false);
-    setIsDeleteModalOpen(false);
-    setIsRestockModalOpen(false);
-    setItemToEdit(null);
-    setItemToDelete(null);
-    setItemToRestock(null);
-    setRestockForm({
-      quantity: 1,
-      costPrice: 0,
-      sellingPrice: 0,
-      supplierId: '',
-      mode: 'existing',
-      newItemName: '',
-    });
   };
 
   const handleRestockFormChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
