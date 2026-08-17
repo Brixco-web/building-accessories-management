@@ -245,7 +245,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </header>
 
       {/* ── Page Content ── */}
-      <main className="pt-14 min-h-screen pb-24 lg:pb-0">
+      <main className="pt-14 min-h-screen pb-36 lg:pb-0">
         <div className="max-w-7xl mx-auto px-3 sm:px-5 lg:px-6 py-4 sm:py-6">
           {children}
         </div>

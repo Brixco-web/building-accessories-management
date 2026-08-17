@@ -595,7 +595,7 @@ export default function InventoryPage() {
 
         {/* Modal Form */}
         {(isAddModalOpen || isEditModalOpen) && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
             <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl border border-gray-100">
               <div className="flex justify-between items-center p-6 border-b border-gray-100 bg-slate-50/50">
                 <h2 className="text-xl font-bold text-slate-900">{isAddModalOpen ? 'Add New Item' : 'Edit Item'}</h2>
@@ -688,7 +688,7 @@ export default function InventoryPage() {
 
         {/* Restock Modal */}
         {isRestockModalOpen && itemToRestock && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
             <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-xl border border-gray-100">
               <div className="flex justify-between items-center p-5 border-b border-gray-100 bg-slate-50/50">
                 <h3 className="text-lg font-bold text-slate-900">Quick Restock</h3>
@@ -798,7 +798,7 @@ export default function InventoryPage() {
 
         {/* Delete Modal */}
         {isDeleteModalOpen && itemToDelete && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
             <div className="bg-white rounded-2xl w-full max-w-sm shadow-xl p-6 text-center">
               <div className="w-12 h-12 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto mb-4">
                 <Trash2 size={24} />

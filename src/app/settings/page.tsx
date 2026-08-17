@@ -372,7 +372,7 @@ export default function SettingsPage() {
 
       {/* Add Staff Modal */}
       {isAddStaffOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 animate-in fade-in">
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 animate-in fade-in">
           <div className="bg-white rounded-2xl w-full max-w-sm shadow-xl border border-gray-100 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between p-5 border-b border-gray-100 sticky top-0 bg-white/95 backdrop-blur z-10">
               <h2 className="text-lg font-semibold text-gray-800 flex items-center gap-2"><Shield className="w-5 h-5 text-purple-600"/> Add New Staff</h2>
@@ -411,7 +411,7 @@ export default function SettingsPage() {
 
       {/* Reset Staff Password Modal */}
       {isResetPasswordOpen && selectedStaff && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 animate-in fade-in">
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 animate-in fade-in">
           <div className="bg-white rounded-2xl w-full max-w-sm shadow-xl border border-gray-100 p-6 text-center space-y-4">
             <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-full flex items-center justify-center mx-auto">
               <KeyRound className="w-6 h-6" />
@@ -444,7 +444,7 @@ export default function SettingsPage() {
 
       {/* Delete Staff Confirmation Modal */}
       {isDeleteStaffOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 animate-in fade-in">
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 animate-in fade-in">
           <div className="bg-white rounded-2xl w-full max-w-sm shadow-xl border border-gray-100 max-h-[90vh] overflow-y-auto p-6 text-center space-y-4">
             <div className="w-12 h-12 bg-red-50 text-red-600 rounded-full flex items-center justify-center mx-auto">
               <Trash2 className="w-6 h-6" />

@@ -220,7 +220,7 @@ export default function OwnerDashboard() {
       </div>
 
       {showLowStockModal && (data?.lowStockItems?.length ?? 0) > 0 && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
           <div className="bg-white rounded-2xl w-full max-w-lg max-h-[85vh] overflow-hidden shadow-2xl border border-gray-100 flex flex-col">
             <div className="flex justify-between items-center p-5 border-b border-gray-100">
               <div>
