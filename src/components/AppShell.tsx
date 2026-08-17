@@ -32,7 +32,6 @@ const ownerNav: NavItem[] = [
   { href: "/orders", label: "Orders", icon: PackagePlus },
   { href: "/sales", label: "Sales", icon: ShoppingCart },
   { href: "/financial", label: "Financial", icon: DollarSign },
-  { href: "/reports", label: "Reports", icon: FileBarChart2 },
   { href: "/activity-logs", label: "Activity Logs", icon: ClipboardList },
   { href: "/suppliers", label: "Suppliers", icon: Truck },
   { href: "/settings", label: "Settings", icon: Settings },

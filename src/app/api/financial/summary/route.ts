@@ -51,6 +51,12 @@ export async function GET(req: Request) {
         },
       }),
       prisma.supplier.findMany({
+        where: {
+          OR: [
+            { balanceOwed: { gt: 0 } },
+            { orders: { some: { status: { in: ['PENDING', 'PARTIALLY_RECEIVED'] } } } }
+          ]
+        },
         orderBy: { name: 'asc' },
         select: {
           id: true,
