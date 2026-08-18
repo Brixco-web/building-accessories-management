@@ -9,7 +9,9 @@ import { useSession } from 'next-auth/react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetchJson, normalizePaginated, PaginatedResponse } from '@/lib/api/client';
 import { queryKeys, staleTimes } from '@/lib/api/query-keys';
-import { Plus, Trash2, X, Calendar, DollarSign, TrendingUp, PlusCircle, Tag } from 'lucide-react';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import { Plus, Trash2, X, Calendar, DollarSign, TrendingUp, PlusCircle, Tag, Printer } from 'lucide-react';
 
 const formatGHC = (amount: number) =>
   `GH₵ ${amount.toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -25,6 +27,9 @@ type Sale = {
   discountType?: 'NONE' | 'MONEY' | 'FREE_ITEM';
   discountAmount?: number;
   customerReference?: string;
+  saleReference?: string;
+  notes?: string;
+  createdBy?: { fullName: string };
   dispatchedAt: string;
 };
 
@@ -235,6 +240,92 @@ export default function SalesPage() {
     }
   });
 
+  const downloadReceiptPDF = (targetSale: Sale) => {
+    const doc = new jsPDF({ unit: 'mm', format: [105, 160] });
+
+    const groupSales = targetSale.saleReference
+      ? sales.filter(s => s.saleReference === targetSale.saleReference)
+      : [targetSale];
+
+    const receiptNo = targetSale.saleReference || `REC-${targetSale.id.substring(0, 8).toUpperCase()}`;
+    const dateFormatted = new Date(targetSale.dispatchedAt).toLocaleDateString('en-GB', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+    const issuedBy = targetSale.createdBy?.fullName || (session?.user as { fullName?: string })?.fullName || 'Staff';
+    const customer = targetSale.customerReference || 'Cash Customer';
+
+    doc.setFontSize(12);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(15, 23, 42);
+    doc.text('APEX BUILDING ACCESSORIES', 52.5, 12, { align: 'center' });
+
+    doc.setFontSize(8);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(100);
+    doc.text('Hardware, Building Supplies & Tools', 52.5, 17, { align: 'center' });
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(16, 185, 129);
+    doc.text('OFFICIAL SALES RECEIPT', 52.5, 22, { align: 'center' });
+
+    doc.setLineWidth(0.3);
+    doc.setDrawColor(226, 232, 240);
+    doc.line(7, 25, 98, 25);
+
+    doc.setFontSize(7.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(51, 65, 85);
+    doc.text(`Receipt No: ${receiptNo}`, 7, 30);
+    doc.text(`Date: ${dateFormatted}`, 7, 35);
+    doc.text(`Customer: ${customer}`, 7, 40);
+    doc.text(`Issued By: ${issuedBy}`, 7, 45);
+
+    const columns = ['Item Description', 'Qty', 'Unit Price', 'Total'];
+    const rows = groupSales.map(s => [
+      s.item?.name || 'Item',
+      `${s.quantity} ${s.item?.unit || 'pcs'}`,
+      formatGHC(s.sellingPrice),
+      formatGHC(s.totalAmount),
+    ]);
+
+    const grandTotal = groupSales.reduce((sum, s) => sum + s.totalAmount, 0);
+
+    autoTable(doc, {
+      head: [columns],
+      body: rows,
+      startY: 49,
+      margin: { left: 7, right: 7 },
+      theme: 'grid',
+      styles: { fontSize: 7, cellPadding: 2, textColor: [30, 41, 59] },
+      headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold' },
+      columnStyles: {
+        1: { halign: 'center' },
+        2: { halign: 'right' },
+        3: { halign: 'right', fontStyle: 'bold' },
+      },
+    });
+
+    const finalY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY || 80;
+
+    doc.setFontSize(9);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(15, 23, 42);
+    doc.text(`TOTAL PAID: ${formatGHC(grandTotal)}`, 98, finalY + 7, { align: 'right' });
+
+    doc.setLineWidth(0.2);
+    doc.setDrawColor(200);
+    doc.line(7, finalY + 11, 98, finalY + 11);
+
+    doc.setFontSize(7);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(100);
+    doc.text('Thank you for shopping with Apex Building Accessories!', 52.5, finalY + 16, { align: 'center' });
+    doc.text('Goods sold in good condition. No refund after 7 days.', 52.5, finalY + 20, { align: 'center' });
+
+    doc.save(`Receipt-${receiptNo}.pdf`);
+  };
+
   const openModal = () => {
     setSaleForm({
       dispatchedAt: todayStr,
@@ -315,7 +406,7 @@ export default function SalesPage() {
                   {isOwner && <th className="px-6 py-4">Market Price</th>}
                   {isOwner && <th className="px-6 py-4 font-bold text-emerald-600">Commission</th>}
                   <th className="px-6 py-4">Reference</th>
-                  {isOwner && <th className="px-6 py-4 text-right">Action</th>}
+                  <th className="px-6 py-4 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -330,12 +421,12 @@ export default function SalesPage() {
                       {isOwner && <td className="px-6 py-4"><div className="h-4 bg-gray-200 rounded w-16" /></td>}
                       {isOwner && <td className="px-6 py-4"><div className="h-4 bg-gray-200 rounded w-16" /></td>}
                       <td className="px-6 py-4"><div className="h-4 bg-gray-200 rounded w-20" /></td>
-                      {isOwner && <td className="px-6 py-4" />}
+                      <td className="px-6 py-4 text-right"><div className="h-4 bg-gray-200 rounded w-12 ml-auto" /></td>
                     </tr>
                   ))
                 ) : sales.length === 0 ? (
                   <tr>
-                    <td colSpan={isOwner ? 9 : 6} className="px-6 py-12 text-center text-gray-400">
+                    <td colSpan={isOwner ? 9 : 7} className="px-6 py-12 text-center text-gray-400">
                       No sales recorded yet.
                     </td>
                   </tr>
@@ -369,18 +460,32 @@ export default function SalesPage() {
                         </td>
                       )}
                       <td className="px-6 py-4 text-gray-400">{s.customerReference || '-'}</td>
-                      {isOwner && (
-                        <td className="px-6 py-4 text-right">
-                          <ActionButton
-                            onClick={() => deleteSale(s.id)}
-                            loading={deletingSale}
-                            disabled={deletingSale}
-                            className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-50"
+                      <td className="px-6 py-4 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => downloadReceiptPDF(s)}
+                            title="Download Sales Receipt PDF"
+                            className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors flex items-center gap-1 text-xs font-semibold"
                           >
-                            <Trash2 size={16} />
-                          </ActionButton>
-                        </td>
-                      )}
+                            <Printer size={16} />
+                            <span className="hidden lg:inline">Receipt</span>
+                          </button>
+                          {isOwner && (
+                            <ActionButton
+                              onClick={() => deleteSale(s.id)}
+                              loading={deletingSale}
+                              disabled={deletingSale}
+                              className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-50"
+                            >
+                              <Trash2 size={16} />
+                            </ActionButton>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
                     </tr>
                   ))
                 )}
@@ -412,16 +517,26 @@ export default function SalesPage() {
                         <p className="text-xs text-gray-400 truncate mt-0.5">{s.customerReference}</p>
                       )}
                     </div>
-                    {isOwner && (
-                      <ActionButton
-                        onClick={() => deleteSale(s.id)}
-                        loading={deletingSale}
-                        disabled={deletingSale}
-                        className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-50 shrink-0"
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => downloadReceiptPDF(s)}
+                        title="Download Sales Receipt PDF"
+                        className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors"
                       >
-                        <Trash2 size={16} />
-                      </ActionButton>
-                    )}
+                        <Printer size={16} />
+                      </button>
+                      {isOwner && (
+                        <ActionButton
+                          onClick={() => deleteSale(s.id)}
+                          loading={deletingSale}
+                          disabled={deletingSale}
+                          className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-50"
+                        >
+                          <Trash2 size={16} />
+                        </ActionButton>
+                      )}
+                    </div>
                   </div>
                   <div className="flex items-center justify-between gap-2 mt-2">
                     <div className="min-w-0">
