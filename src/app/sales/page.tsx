@@ -482,10 +482,6 @@ export default function SalesPage() {
                             </ActionButton>
                           )}
                         </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
                     </tr>
                   ))
                 )}
