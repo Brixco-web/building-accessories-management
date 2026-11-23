@@ -38,6 +38,11 @@ const ACTION_OPTIONS = [
   { value: 'SUPPLIER_EDITED', label: 'Supplier Edited' },
   { value: 'SUPPLIER_DELETED', label: 'Supplier Deleted' },
   { value: 'SUPPLIER_PAYMENT', label: 'Supplier Payment' },
+  { value: 'SUPPLIER_DEPOSIT', label: 'Supplier Deposit' },
+  { value: 'CUSTOMER_CREATED', label: 'Customer Created' },
+  { value: 'CUSTOMER_EDITED', label: 'Customer Edited' },
+  { value: 'CUSTOMER_DELETED', label: 'Customer Deleted' },
+  { value: 'CUSTOMER_PAYMENT', label: 'Customer Payment' },
   { value: 'USER_LOGIN', label: 'User Login' },
   { value: 'USER_CREATED', label: 'User Created' },
   { value: 'USER_DELETED', label: 'User Deleted' },
@@ -142,6 +147,11 @@ export default function ActivityLogsPage() {
       case 'SUPPLIER_CREATED':
       case 'SUPPLIER_EDITED': return 'bg-teal-100 text-teal-700 border-teal-200';
       case 'SUPPLIER_PAYMENT': return 'bg-violet-100 text-violet-700 border-violet-200';
+      case 'SUPPLIER_DEPOSIT': return 'bg-emerald-100 text-emerald-700 border-emerald-200';
+      case 'CUSTOMER_CREATED':
+      case 'CUSTOMER_EDITED': return 'bg-sky-100 text-sky-700 border-sky-200';
+      case 'CUSTOMER_PAYMENT': return 'bg-emerald-100 text-emerald-700 border-emerald-200';
+      case 'CUSTOMER_DELETED': return 'bg-red-100 text-red-700 border-red-200';
       case 'SUPPLIER_DELETED': return 'bg-red-100 text-red-700 border-red-200';
       case 'USER_LOGIN': return 'bg-gray-100 text-gray-700 border-gray-200';
       case 'USER_CREATED': return 'bg-blue-100 text-blue-700 border-blue-200';

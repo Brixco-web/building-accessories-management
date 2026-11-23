@@ -353,7 +353,7 @@ export default function SettingsPage() {
                 <div className="p-6 grid grid-cols-1 sm:grid-cols-3 gap-6">
                   <div>
                     <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">Shop Name</p>
-                    <p className="text-sm font-medium text-gray-900">Apex Building Accessories & Hardware</p>
+                    <p className="text-sm font-medium text-gray-900">Attachris Venturs</p>
                   </div>
                   <div>
                     <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">System Provider</p>

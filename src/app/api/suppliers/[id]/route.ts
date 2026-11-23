@@ -64,6 +64,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
           },
         },
         items: { select: { id: true, name: true, quantity: true, unit: true, costPrice: true } },
+        deposits: {
+          orderBy: { createdAt: 'desc' },
+          take: 50,
+          select: { id: true, amount: true, notes: true, createdAt: true },
+        },
         _count: { select: { orders: true, stockIns: true, items: true } },
       },
     });
@@ -144,9 +149,19 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         date: si.receivedDate,
         status: 'RECEIVED',
       })),
+      ...supplier.deposits.map(d => ({
+        id: d.id,
+        type: 'DEPOSIT' as const,
+        action: 'SUPPLIER_DEPOSIT',
+        title: 'Deposit for future goods',
+        details: d.notes || 'Prepaid — they hold this for upcoming stock',
+        amount: d.amount,
+        date: d.createdAt.toISOString(),
+        status: 'HELD',
+      })),
     ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
-    const { orders, stockIns, items, _count, ...info } = supplier;
+    const { orders, stockIns, items, deposits, _count, ...info } = supplier;
 
     return NextResponse.json({
       ...info,
@@ -157,6 +172,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       linkedItems: items,
       orders,
       stockIns,
+      deposits,
       activity,
     });
   } catch (err: unknown) {

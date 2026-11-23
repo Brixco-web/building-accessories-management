@@ -11,7 +11,7 @@ import { fetchJson, normalizePaginated, PaginatedResponse } from '@/lib/api/clie
 import { queryKeys, staleTimes } from '@/lib/api/query-keys';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Plus, Trash2, X, Calendar, DollarSign, TrendingUp, PlusCircle, Tag, Printer } from 'lucide-react';
+import { Plus, Trash2, X, Calendar, DollarSign, TrendingUp, PlusCircle, Tag, Printer, UserPlus } from 'lucide-react';
 
 const formatGHC = (amount: number) =>
   `GH₵ ${amount.toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -43,6 +43,14 @@ type Item = {
   sellingPrice: number;
   costPrice: number;
 };
+
+type CustomerOption = {
+  id: string;
+  name: string;
+  balanceOwed: number;
+};
+
+type PaymentTypeOption = 'FULL' | 'PARTIAL' | 'CREDIT';
 
 type SaleLine = {
   itemId: string;
@@ -78,11 +86,23 @@ export default function SalesPage() {
   const [moneyDiscount, setMoneyDiscount] = useState(0);
   const [freeItemId, setFreeItemId] = useState('');
   const [freeQuantity, setFreeQuantity] = useState(1);
+  const [paymentType, setPaymentType] = useState<PaymentTypeOption>('FULL');
+  const [amountPaid, setAmountPaid] = useState(0);
+  const [selectedCustomerId, setSelectedCustomerId] = useState('');
+  const [showAddCustomer, setShowAddCustomer] = useState(false);
+  const [newCustomerName, setNewCustomerName] = useState('');
+  const [newCustomerPhone, setNewCustomerPhone] = useState('');
 
   const { data: items = [] } = useQuery({
     queryKey: queryKeys.items('picker'),
     queryFn: () => fetchJson<Item[]>('/api/items?mode=picker'),
     staleTime: staleTimes.itemsPicker,
+  });
+
+  const { data: customers = [] } = useQuery({
+    queryKey: queryKeys.customers,
+    queryFn: () => fetchJson<CustomerOption[]>('/api/customers'),
+    staleTime: staleTimes.default,
   });
 
   const {
@@ -112,6 +132,7 @@ export default function SalesPage() {
     queryClient.invalidateQueries({ queryKey: queryKeys.stockOut });
     queryClient.invalidateQueries({ queryKey: queryKeys.items('picker') });
     queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+    queryClient.invalidateQueries({ queryKey: queryKeys.customers });
   };
 
   const handleFormChange = (
@@ -149,6 +170,13 @@ export default function SalesPage() {
   const appliedMoneyDiscount = discountType === 'MONEY' ? Math.min(moneyDiscount, subtotal) : 0;
   const grandTotal = Math.max(0, subtotal - appliedMoneyDiscount);
   const grandProfit = lineItems.reduce((sum, l) => sum + lineProfit(l), 0) - appliedMoneyDiscount;
+  const effectivePaid =
+    paymentType === 'FULL'
+      ? grandTotal
+      : paymentType === 'CREDIT'
+        ? 0
+        : Math.min(Math.max(0, amountPaid || grandTotal / 2), grandTotal);
+  const amountOwed = Math.max(0, grandTotal - effectivePaid);
 
   const discountLabel = (s: Sale) => {
     if (s.discountType === 'MONEY' && (s.discountAmount ?? 0) > 0) {
@@ -181,6 +209,10 @@ export default function SalesPage() {
       }
     }
 
+    if ((paymentType === 'PARTIAL' || paymentType === 'CREDIT') && !selectedCustomerId) {
+      return setErrorMsg('Select or add a customer for credit or half payment');
+    }
+
     for (const line of validLines) {
       const item = getItem(line.itemId);
       if (!item) return setErrorMsg('Invalid item selected');
@@ -209,6 +241,11 @@ export default function SalesPage() {
                   freeItemId,
                   freeQuantity: Number(freeQuantity),
                 },
+        payment: {
+          type: paymentType,
+          amountPaid: effectivePaid,
+          customerId: selectedCustomerId || undefined,
+        },
       };
 
       const res = await fetch('/api/stock-out', {
@@ -320,7 +357,7 @@ export default function SalesPage() {
     doc.setFontSize(7);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(100);
-    doc.text('Thank you for shopping with Apex Building Accessories!', 52.5, finalY + 16, { align: 'center' });
+    doc.text('Thank you for shopping with Attachris Venturs!', 52.5, finalY + 16, { align: 'center' });
     doc.text('Goods sold in good condition. No refund after 7 days.', 52.5, finalY + 20, { align: 'center' });
 
     doc.save(`Receipt-${receiptNo}.pdf`);
@@ -337,6 +374,10 @@ export default function SalesPage() {
     setMoneyDiscount(0);
     setFreeItemId('');
     setFreeQuantity(1);
+    setPaymentType('FULL');
+    setAmountPaid(0);
+    setSelectedCustomerId('');
+    setShowAddCustomer(false);
     setErrorMsg('');
     setIsModalOpen(true);
   };
@@ -615,18 +656,6 @@ export default function SalesPage() {
                       className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-600 transition-all"
                     />
                   </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
-                      Customer / Project Reference
-                    </label>
-                    <input
-                      name="customerReference"
-                      placeholder="e.g. Ama Osei / Site A"
-                      value={saleForm.customerReference}
-                      onChange={handleFormChange}
-                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-600 transition-all"
-                    />
-                  </div>
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
                       Notes (Optional)
@@ -807,6 +836,147 @@ export default function SalesPage() {
                           />
                         </div>
                       </div>
+                    </div>
+                  )}
+                </div>
+
+                </div>
+
+                <div className="mb-6 border-t border-slate-100 pt-4">
+                  <h3 className="font-bold text-slate-900 text-sm uppercase tracking-wider mb-3">Payment</h3>
+                  <div className="flex flex-wrap gap-2 mb-4">
+                    {([
+                      ['FULL', 'Full payment'],
+                      ['PARTIAL', 'Half payment'],
+                      ['CREDIT', 'On credit'],
+                    ] as const).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => {
+                          setPaymentType(value);
+                          if (value === 'PARTIAL') setAmountPaid(grandTotal / 2);
+                        }}
+                        className={`px-3 py-2 rounded-xl text-xs font-bold transition-colors ${
+                          paymentType === value
+                            ? 'bg-slate-900 text-white shadow-sm'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {paymentType === 'PARTIAL' && (
+                    <div className="bg-amber-50 border border-amber-100 rounded-xl p-4 max-w-xs mb-4">
+                      <label className="block text-xs font-bold text-amber-900 uppercase tracking-wider mb-1.5">
+                        Amount paid now (GH₵)
+                      </label>
+                      <NumberInput
+                        min={0}
+                        max={grandTotal}
+                        step={0.01}
+                        value={effectivePaid}
+                        onChange={setAmountPaid}
+                        className="w-full px-3 py-2.5 border border-amber-200 rounded-xl text-sm font-mono font-bold bg-white"
+                      />
+                    </div>
+                  )}
+
+                  <div className="bg-slate-50 rounded-xl p-4 mb-4 space-y-2 max-w-md">
+                    <div className="flex justify-between text-sm">
+                      <span className="text-slate-500">Paid now</span>
+                      <span className="font-mono font-bold">{formatGHC(effectivePaid)}</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-rose-700 font-semibold">Still owing</span>
+                      <span className="font-mono font-bold text-rose-700">{formatGHC(amountOwed)}</span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
+                        {paymentType === 'FULL' ? 'Customer (optional)' : 'Customer'}
+                      </label>
+                      <select
+                        value={selectedCustomerId}
+                        onChange={e => setSelectedCustomerId(e.target.value)}
+                        className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm font-semibold bg-white"
+                      >
+                        <option value="">{paymentType === 'FULL' ? 'Walk-in customer' : 'Select customer...'}</option>
+                        {customers.map(c => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                            {c.balanceOwed > 0 ? ` (owes ${formatGHC(c.balanceOwed)})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {paymentType === 'FULL' && !selectedCustomerId && (
+                      <div>
+                        <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
+                          Walk-in name / project
+                        </label>
+                        <input
+                          name="customerReference"
+                          placeholder="e.g. Ama Osei / Site A"
+                          value={saleForm.customerReference}
+                          onChange={handleFormChange}
+                          className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowAddCustomer(v => !v)}
+                    className="mt-3 text-sm text-amber-700 hover:text-amber-800 flex items-center gap-1.5 font-bold"
+                  >
+                    <UserPlus size={16} /> Add new customer
+                  </button>
+
+                  {showAddCustomer && (
+                    <div className="mt-3 bg-white border border-slate-200 rounded-xl p-4 space-y-3 max-w-md">
+                      <input
+                        value={newCustomerName}
+                        onChange={e => setNewCustomerName(e.target.value)}
+                        placeholder="Customer name"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold"
+                      />
+                      <input
+                        value={newCustomerPhone}
+                        onChange={e => setNewCustomerPhone(e.target.value)}
+                        placeholder="Phone (optional)"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!newCustomerName.trim()) return setErrorMsg('Customer name is required');
+                          const res = await fetch('/api/customers', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ name: newCustomerName.trim(), phone: newCustomerPhone }),
+                          });
+                          if (!res.ok) {
+                            const err = await res.json().catch(() => ({}));
+                            return setErrorMsg(err.error || 'Failed to add customer');
+                          }
+                          const created = await res.json();
+                          queryClient.invalidateQueries({ queryKey: queryKeys.customers });
+                          setSelectedCustomerId(created.id);
+                          setNewCustomerName('');
+                          setNewCustomerPhone('');
+                          setShowAddCustomer(false);
+                          setErrorMsg('');
+                        }}
+                        className="px-4 py-2 bg-slate-900 text-white rounded-xl text-sm font-bold"
+                      >
+                        Save customer
+                      </button>
                     </div>
                   )}
                 </div>

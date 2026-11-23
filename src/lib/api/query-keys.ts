@@ -4,6 +4,8 @@ export const queryKeys = {
   categories: ['categories'] as const,
   suppliers: (mode: 'summary' | 'full' = 'summary') => ['suppliers', mode] as const,
   supplier: (id: string) => ['supplier', id] as const,
+  customers: ['customers'] as const,
+  customer: (id: string) => ['customer', id] as const,
   orders: ['orders'] as const,
   stockOut: ['stock-out'] as const,
   financial: (month: number, year: number) => ['financial', month, year] as const,

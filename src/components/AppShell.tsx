@@ -13,6 +13,7 @@ import {
   DollarSign,
   ClipboardList,
   Truck,
+  Users,
   Settings,
   LogOut,
   X,
@@ -33,6 +34,7 @@ const ownerNav: NavItem[] = [
   { href: "/sales", label: "Sales", icon: ShoppingCart },
   { href: "/financial", label: "Financial", icon: DollarSign },
   { href: "/activity-logs", label: "Activity Logs", icon: ClipboardList },
+  { href: "/customers", label: "Customers", icon: Users },
   { href: "/suppliers", label: "Suppliers", icon: Truck },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
@@ -42,6 +44,7 @@ const staffNav: NavItem[] = [
   { href: "/inventory", label: "Inventory", icon: Boxes },
   { href: "/orders", label: "Orders", icon: PackagePlus },
   { href: "/sales", label: "Sales", icon: ShoppingCart },
+  { href: "/customers", label: "Customers", icon: Users },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -157,10 +160,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <Link href="/" className="flex items-center gap-2 select-none">
               <NavIconBox icon={Boxes} active />
               <span className="font-serif font-bold text-slate-900 text-sm leading-tight hidden sm:block">
-                Apex Building
-                <span className="block text-[11px] font-normal text-slate-500 font-sans">
-                  Accessories &amp; Hardware
-                </span>
+                Attachris Venturs
               </span>
             </Link>
           </div>

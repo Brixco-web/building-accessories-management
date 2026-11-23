@@ -26,6 +26,7 @@ export async function GET(req: Request) {
       pendingOrders,
       suppliers,
       otherExpenses,
+      suppliersWithDeposits,
     ] = await Promise.all([
       prisma.stockIn.aggregate({
         where: { receivedDate: { gte: range.start, lt: range.end } },
@@ -89,6 +90,11 @@ export async function GET(req: Request) {
           createdBy: { select: { fullName: true } },
         },
       }),
+      prisma.supplier.findMany({
+        where: { depositBalance: { gt: 0 } },
+        orderBy: { depositBalance: 'desc' },
+        select: { id: true, name: true, depositBalance: true },
+      }),
     ]);
 
     const totalRevenue = stockOutAgg._sum.totalAmount ?? 0;
@@ -109,6 +115,13 @@ export async function GET(req: Request) {
     const suppliersWithDebt = supplierDebts.filter(s => s.amountOwed > 0);
     const totalOtherExpenses = otherExpenses.reduce((s, e) => s + e.amount, 0);
 
+    const owingCustomers = await prisma.customer.findMany({
+      where: { balanceOwed: { gt: 0 } },
+      orderBy: { balanceOwed: 'desc' },
+      select: { id: true, name: true, phone: true, balanceOwed: true },
+    });
+    const totalCustomerDebt = owingCustomers.reduce((s, c) => s + c.balanceOwed, 0);
+
     return NextResponse.json({
       month,
       year,
@@ -124,6 +137,10 @@ export async function GET(req: Request) {
       netCashFlow: totalRevenue - totalStockReceived - totalOtherExpenses,
       totalOutstandingDebt,
       suppliersWithDebt,
+      totalCustomerDebt,
+      customersWithDebt: owingCustomers,
+      totalSupplierDeposits: suppliersWithDeposits.reduce((s, c) => s + c.depositBalance, 0),
+      suppliersWithDeposits,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'An error occurred';

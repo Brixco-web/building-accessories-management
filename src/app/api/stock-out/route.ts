@@ -21,6 +21,7 @@ type DiscountInput = {
 
 type SharedSaleData = {
   customerReference?: string;
+  customerId?: string;
   notes?: string;
   dispatchedAt?: string;
   saleReference?: string;
@@ -72,6 +73,7 @@ async function processSaleLine(
       discountType,
       discountAmount: discountType === DiscountType.MONEY ? discountAmount : 0,
       saleReference: shared.saleReference,
+      customerId: shared.customerId,
       customerReference: shared.customerReference,
       notes: shared.notes,
       dispatchedAt: shared.dispatchedAt ? new Date(shared.dispatchedAt) : new Date(),
@@ -101,6 +103,63 @@ async function processSaleLine(
   });
 
   return stockOut;
+}
+
+type PaymentInputBody = {
+  type?: 'FULL' | 'PARTIAL' | 'CREDIT';
+  amountPaid?: number;
+  customerId?: string;
+};
+
+async function recordSaleCredit(
+  tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
+  saleReference: string,
+  saleTotal: number,
+  payment: PaymentInputBody,
+  userId: string
+) {
+  const type = payment.type ?? 'FULL';
+  const customerId = payment.customerId;
+  if ((type === 'PARTIAL' || type === 'CREDIT') && !customerId) {
+    throw new Error('Select or add a customer for credit or half payment');
+  }
+  if (!customerId) return;
+
+  const customer = await tx.customer.findUnique({ where: { id: customerId } });
+  if (!customer) throw new Error('Customer not found');
+
+  let amountPaid = Number(payment.amountPaid ?? saleTotal);
+  if (type === 'FULL') amountPaid = saleTotal;
+  if (type === 'CREDIT') amountPaid = 0;
+  if (type === 'PARTIAL') {
+    amountPaid = Math.min(Math.max(0, amountPaid || saleTotal / 2), saleTotal);
+  }
+  const amountOwed = Math.max(0, saleTotal - amountPaid);
+  if (amountOwed <= 0) return;
+
+  await tx.customerCredit.create({
+    data: {
+      customerId,
+      saleReference,
+      saleTotal,
+      amountPaid,
+      amountOwed,
+      paymentType: type,
+    },
+  });
+
+  await tx.customer.update({
+    where: { id: customerId },
+    data: { balanceOwed: { increment: amountOwed } },
+  });
+
+  await tx.activityLog.create({
+    data: {
+      action: 'CUSTOMER_PAYMENT',
+      details: `${type === 'PARTIAL' ? 'Half payment' : type === 'CREDIT' ? 'On credit' : 'Full payment'} on ${saleReference} — ${customer.name} paid GH₵${amountPaid.toFixed(2)}, owes GH₵${amountOwed.toFixed(2)}`,
+      userId,
+    },
+  });
 }
 
 export async function GET(req: Request) {
@@ -161,13 +220,24 @@ export async function POST(req: Request) {
       notes,
       dispatchedAt,
       discount,
+      payment,
+      customerId,
     } = body;
     const userId = (session.user as { id: string }).id;
     const saleReference = `SALE-${Date.now()}`;
     const discountInput = (discount ?? { type: 'NONE' }) as DiscountInput;
+    const paymentInput = (payment ?? { type: 'FULL', customerId }) as PaymentInputBody;
+
+    let resolvedCustomerRef = customerReference as string | undefined;
+    if (paymentInput.customerId) {
+      const customer = await prisma.customer.findUnique({ where: { id: paymentInput.customerId } });
+      if (!customer) return NextResponse.json({ error: 'Customer not found' }, { status: 400 });
+      resolvedCustomerRef = customer.name;
+    }
 
     const shared: SharedSaleData = {
-      customerReference,
+      customerReference: resolvedCustomerRef,
+      customerId: paymentInput.customerId,
       notes,
       dispatchedAt,
       saleReference,
@@ -236,6 +306,8 @@ export async function POST(req: Request) {
           );
         }
 
+        const saleTotal = created.reduce((sum, row) => sum + row.totalAmount, 0);
+        await recordSaleCredit(tx, saleReference, saleTotal, paymentInput, userId);
         return created;
       });
 
@@ -284,6 +356,8 @@ export async function POST(req: Request) {
         );
       }
 
+      const saleTotal = created.reduce((sum, row) => sum + row.totalAmount, 0);
+      await recordSaleCredit(tx, saleReference, saleTotal, paymentInput, userId);
       return created;
     });
 
@@ -294,7 +368,9 @@ export async function POST(req: Request) {
       message.includes('Not enough stock') ||
       message.includes('Each line must') ||
       message.includes('discount') ||
-      message.includes('Free item')
+      message.includes('Free item') ||
+      message.includes('customer') ||
+      message.includes('Customer')
         ? 400
         : 500;
     return NextResponse.json({ error: message }, { status });

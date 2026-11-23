@@ -1,4 +1,4 @@
-// Prisma Schema for Apex Building Accessories Shop Management System
+// Prisma Schema for Attachris Venturs Shop Management System
 // Currency: GH₵ (Ghanaian Cedi)
 
 generator client {
@@ -25,6 +25,11 @@ enum ActionType {
   SUPPLIER_EDITED
   SUPPLIER_DELETED
   SUPPLIER_PAYMENT
+  SUPPLIER_DEPOSIT
+  CUSTOMER_CREATED
+  CUSTOMER_EDITED
+  CUSTOMER_DELETED
+  CUSTOMER_PAYMENT
   USER_LOGIN
   USER_CREATED
   USER_DELETED
@@ -48,6 +53,12 @@ enum DiscountType {
   NONE
   MONEY
   FREE_ITEM
+}
+
+enum PaymentType {
+  FULL
+  PARTIAL
+  CREDIT
 }
 
 model User {
@@ -98,18 +109,61 @@ model Item {
 }
 
 model Supplier {
-  id            String    @id @default(uuid())
-  name          String
-  contactPerson String?
-  phone         String?
-  email         String?
-  address       String?
-  balanceOwed   Float     @default(0.0)
-  items         Item[]
-  stockIns      StockIn[]
-  orders        Order[]
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id             String            @id @default(uuid())
+  name           String
+  contactPerson  String?
+  phone          String?
+  email          String?
+  address        String?
+  balanceOwed    Float             @default(0.0)
+  depositBalance Float             @default(0.0)
+  items          Item[]
+  stockIns       StockIn[]
+  orders         Order[]
+  deposits       SupplierDeposit[]
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+}
+
+model SupplierDeposit {
+  id         String   @id @default(uuid())
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id])
+  amount     Float
+  notes      String?
+  createdAt  DateTime @default(now())
+
+  @@index([supplierId])
+}
+
+model Customer {
+  id          String           @id @default(uuid())
+  name        String
+  phone       String?
+  notes       String?
+  balanceOwed Float            @default(0.0)
+  credits     CustomerCredit[]
+  stockOuts   StockOut[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([name])
+}
+
+model CustomerCredit {
+  id            String      @id @default(uuid())
+  customerId    String
+  customer      Customer    @relation(fields: [customerId], references: [id])
+  saleReference String      @unique
+  saleTotal     Float
+  amountPaid    Float       @default(0.0)
+  amountOwed    Float       @default(0.0)
+  paymentType   PaymentType
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([customerId])
+  @@index([saleReference])
 }
 
 model StockIn {
@@ -188,6 +242,8 @@ model StockOut {
   discountType      DiscountType @default(NONE)
   discountAmount    Float    @default(0.0)
   saleReference     String?
+  customerId        String?
+  customer          Customer? @relation(fields: [customerId], references: [id])
   customerReference String?
   notes             String?
   createdByUserId   String?
@@ -197,6 +253,7 @@ model StockOut {
 
   @@index([saleReference])
   @@index([dispatchedAt])
+  @@index([customerId])
 }
 
 model ActivityLog {

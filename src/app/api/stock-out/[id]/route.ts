@@ -23,6 +23,26 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
         where: { id }
       });
 
+      if (stockOut.saleReference) {
+        const remaining = await tx.stockOut.count({
+          where: { saleReference: stockOut.saleReference },
+        });
+        if (remaining === 0) {
+          const credit = await tx.customerCredit.findUnique({
+            where: { saleReference: stockOut.saleReference },
+          });
+          if (credit && credit.amountOwed > 0) {
+            await tx.customer.update({
+              where: { id: credit.customerId },
+              data: { balanceOwed: { decrement: credit.amountOwed } },
+            });
+          }
+          if (credit) {
+            await tx.customerCredit.delete({ where: { id: credit.id } });
+          }
+        }
+      }
+
       await tx.activityLog.create({
         data: {
           action: 'STOCK_OUT_DELETED',

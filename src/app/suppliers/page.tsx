@@ -16,6 +16,7 @@ interface Supplier {
   id: string;
   name: string;
   amountOwed: number;
+  depositBalance?: number;
 }
 
 const formatGHC = (amount: number) =>
@@ -42,11 +43,13 @@ export default function SuppliersPage() {
   });
 
   const totalOwed = suppliers.reduce((s, sup) => s + sup.amountOwed, 0);
+  const totalDeposits = suppliers.reduce((s, sup) => s + (sup.depositBalance ?? 0), 0);
 
   const refreshSuppliers = () => {
     queryClient.invalidateQueries({ queryKey: queryKeys.suppliers('full') });
     queryClient.invalidateQueries({ queryKey: queryKeys.suppliers('summary') });
     queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+    queryClient.invalidateQueries({ queryKey: ['financial'] });
   };
 
   const openPayModal = (sup: Supplier, e: React.MouseEvent) => {
@@ -131,9 +134,15 @@ export default function SuppliersPage() {
         </div>
 
         {!loading && suppliers.length > 0 && (
-          <div className="bg-amber-50 border border-amber-100 rounded-2xl px-5 py-4">
-            <p className="text-xs font-bold uppercase tracking-wider text-amber-700">Total Outstanding</p>
-            <p className="text-2xl font-bold text-amber-800 font-mono mt-1">{formatGHC(totalOwed)}</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="bg-amber-50 border border-amber-100 rounded-2xl px-5 py-4">
+              <p className="text-xs font-bold uppercase tracking-wider text-amber-700">We owe them</p>
+              <p className="text-2xl font-bold text-amber-800 font-mono mt-1">{formatGHC(totalOwed)}</p>
+            </div>
+            <div className="bg-emerald-50 border border-emerald-100 rounded-2xl px-5 py-4">
+              <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">Deposits they hold</p>
+              <p className="text-2xl font-bold text-emerald-800 font-mono mt-1">{formatGHC(totalDeposits)}</p>
+            </div>
           </div>
         )}
 
@@ -151,16 +160,17 @@ export default function SuppliersPage() {
             </div>
           ) : (
             <>
-              <div className="hidden sm:grid grid-cols-[1fr_auto_auto] gap-4 px-5 py-3 bg-slate-50 border-b border-gray-100 text-xs font-bold uppercase tracking-wider text-slate-500">
+              <div className="hidden sm:grid grid-cols-[1fr_auto_auto_auto] gap-4 px-5 py-3 bg-slate-50 border-b border-gray-100 text-xs font-bold uppercase tracking-wider text-slate-500">
                 <span>Supplier</span>
-                <span className="text-right w-28">Amount Owed</span>
+                <span className="text-right w-28">We owe</span>
+                <span className="text-right w-28">They hold</span>
                 {isOwner && <span className="text-right w-24">Actions</span>}
               </div>
               <div className="divide-y divide-gray-100">
                 {suppliers.map(sup => (
                   <div
                     key={sup.id}
-                    className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-2 sm:gap-4 items-center px-5 py-4 hover:bg-slate-50 transition-colors group"
+                    className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto_auto] gap-2 sm:gap-4 items-center px-5 py-4 hover:bg-slate-50 transition-colors group"
                   >
                     <button
                       onClick={() => router.push(`/suppliers/${sup.id}`)}
@@ -168,16 +178,26 @@ export default function SuppliersPage() {
                     >
                       <div className="min-w-0">
                         <p className="font-semibold text-slate-900 group-hover:text-blue-700 transition-colors">{sup.name}</p>
-                        {sup.amountOwed > 0 && (
+                        {sup.amountOwed > 0 && (sup.depositBalance ?? 0) > 0 ? (
+                          <p className="text-xs text-slate-500 font-medium mt-0.5">Both sides have a balance</p>
+                        ) : sup.amountOwed > 0 ? (
                           <p className="text-xs text-amber-600 font-medium mt-0.5">Outstanding balance</p>
-                        )}
+                        ) : (sup.depositBalance ?? 0) > 0 ? (
+                          <p className="text-xs text-emerald-600 font-medium mt-0.5">Deposit for future goods</p>
+                        ) : null}
                       </div>
                       <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-slate-500 sm:hidden shrink-0" />
                     </button>
                     <div className="flex items-center justify-between sm:justify-end sm:w-28">
-                      <span className="text-xs font-bold uppercase text-slate-400 sm:hidden">Owed</span>
+                      <span className="text-xs font-bold uppercase text-slate-400 sm:hidden">We owe</span>
                       <span className={`font-bold font-mono text-sm ${sup.amountOwed > 0 ? 'text-amber-700' : 'text-slate-400'}`}>
                         {formatGHC(sup.amountOwed)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between sm:justify-end sm:w-28">
+                      <span className="text-xs font-bold uppercase text-slate-400 sm:hidden">They hold</span>
+                      <span className={`font-bold font-mono text-sm ${(sup.depositBalance ?? 0) > 0 ? 'text-emerald-700' : 'text-slate-400'}`}>
+                        {formatGHC(sup.depositBalance ?? 0)}
                       </span>
                     </div>
                     {isOwner && (

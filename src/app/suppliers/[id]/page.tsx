@@ -12,18 +12,25 @@ import { fetchJson } from '@/lib/api/client';
 import { queryKeys, staleTimes } from '@/lib/api/query-keys';
 import {
   ArrowLeft, Phone, Mail, MapPin, User, Edit2, Trash2, X,
-  Package, ClipboardList, Boxes, Wallet,
+  Package, ClipboardList, Boxes, Wallet, Banknote,
 } from 'lucide-react';
 
 type ActivityEntry = {
   id: string;
-  type: 'ORDER' | 'STOCK_IN' | 'PAYMENT';
+  type: 'ORDER' | 'STOCK_IN' | 'PAYMENT' | 'DEPOSIT';
   action: string;
   title: string;
   details: string;
   amount: number;
   date: string;
   status: string;
+};
+
+type SupplierDeposit = {
+  id: string;
+  amount: number;
+  notes: string | null;
+  createdAt: string;
 };
 
 type SupplierDetail = {
@@ -34,12 +41,14 @@ type SupplierDetail = {
   email: string | null;
   address: string | null;
   balanceOwed: number;
+  depositBalance: number;
   createdAt: string;
   amountOwed: number;
   totalPurchased: number;
   openOrders: number;
   counts: { orders: number; stockIns: number; items: number };
   linkedItems: { id: string; name: string; quantity: number; unit: string; costPrice: number }[];
+  deposits: SupplierDeposit[];
   activity: ActivityEntry[];
 };
 
@@ -52,6 +61,7 @@ const actionColors: Record<string, string> = {
   ORDER_CANCELLED: 'bg-slate-100 text-slate-600',
   STOCK_IN: 'bg-green-100 text-green-700',
   SUPPLIER_PAYMENT: 'bg-violet-100 text-violet-700',
+  SUPPLIER_DEPOSIT: 'bg-emerald-100 text-emerald-700',
 };
 
 export default function SupplierDetailPage() {
@@ -73,13 +83,17 @@ export default function SupplierDetailPage() {
     queryClient.invalidateQueries({ queryKey: queryKeys.suppliers('full') });
     queryClient.invalidateQueries({ queryKey: queryKeys.suppliers('summary') });
     queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+    queryClient.invalidateQueries({ queryKey: ['financial'] });
   };
 
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isPayOpen, setIsPayOpen] = useState(false);
+  const [isDepositOpen, setIsDepositOpen] = useState(false);
   const [payAmount, setPayAmount] = useState(0);
   const [payNotes, setPayNotes] = useState('');
+  const [depositAmount, setDepositAmount] = useState(0);
+  const [depositNotes, setDepositNotes] = useState('');
   const [formData, setFormData] = useState({
     name: '', contactPerson: '', phone: '', email: '', address: '', balanceOwed: 0,
   });
@@ -149,6 +163,33 @@ export default function SupplierDetailPage() {
     }
   });
 
+  const openDepositModal = () => {
+    setDepositAmount(0);
+    setDepositNotes('');
+    setIsDepositOpen(true);
+  };
+
+  const { run: handleDeposit, loading: depositSubmitting } = useAsyncAction(async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (depositAmount <= 0) return;
+    try {
+      const res = await fetch(`/api/suppliers/${id}/deposit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount: depositAmount, notes: depositNotes }),
+      });
+      if (res.ok) {
+        setIsDepositOpen(false);
+        refreshSupplier();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || 'Failed to record deposit');
+      }
+    } catch {
+      alert('Error recording deposit');
+    }
+  });
+
   if (loading) {
     return (
       <AppShell>
@@ -194,11 +235,11 @@ export default function SupplierDetailPage() {
         {/* Header */}
         <div className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm">
           <h1 className="text-2xl font-bold text-slate-900">{supplier.name}</h1>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-4">
             <div className="bg-amber-50 border border-amber-100 rounded-xl p-4">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-wider text-amber-700">Amount Owed</p>
+                  <p className="text-xs font-bold uppercase tracking-wider text-amber-700">We owe them</p>
                   <p className="text-xl font-bold text-amber-800 font-mono mt-1">{formatGHC(supplier.amountOwed)}</p>
                   {supplier.balanceOwed > 0 && (
                     <p className="text-xs text-amber-600 mt-1">Includes {formatGHC(Math.max(0, supplier.balanceOwed))} recorded balance</p>
@@ -215,8 +256,25 @@ export default function SupplierDetailPage() {
               </div>
             </div>
             <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-4">
-              <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">Total Purchased</p>
-              <p className="text-xl font-bold text-emerald-800 font-mono mt-1">{formatGHC(supplier.totalPurchased)}</p>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">Deposit they hold</p>
+                  <p className="text-xl font-bold text-emerald-800 font-mono mt-1">{formatGHC(supplier.depositBalance ?? 0)}</p>
+                  <p className="text-xs text-emerald-600 mt-1">Prepaid for future goods — not netted against what we owe</p>
+                </div>
+                {isOwner && (
+                  <button
+                    onClick={openDepositModal}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-teal-600 hover:bg-teal-700 rounded-lg transition-colors shadow-sm shrink-0"
+                  >
+                    <Banknote size={14} /> Deposit
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="bg-sky-50 border border-sky-100 rounded-xl p-4">
+              <p className="text-xs font-bold uppercase tracking-wider text-sky-700">Total Purchased</p>
+              <p className="text-xl font-bold text-sky-800 font-mono mt-1">{formatGHC(supplier.totalPurchased)}</p>
             </div>
             <div className="bg-blue-50 border border-blue-100 rounded-xl p-4">
               <p className="text-xs font-bold uppercase tracking-wider text-blue-700">Open Orders</p>
@@ -285,13 +343,13 @@ export default function SupplierDetailPage() {
               <div className="divide-y divide-gray-100 max-h-[480px] overflow-y-auto">
                 {supplier.activity.map(entry => (
                   <div key={`${entry.type}-${entry.id}`} className="px-5 py-4 flex items-start gap-4 hover:bg-slate-50/50 transition-colors">
-                    <div className={`p-2 rounded-xl shrink-0 ${entry.type === 'ORDER' ? 'bg-sky-50' : entry.type === 'PAYMENT' ? 'bg-violet-50' : 'bg-emerald-50'}`}>
-                      {entry.type === 'ORDER' ? <ClipboardList size={16} className="text-sky-600" /> : entry.type === 'PAYMENT' ? <Wallet size={16} className="text-violet-600" /> : <Package size={16} className="text-emerald-600" />}
+                    <div className={`p-2 rounded-xl shrink-0 ${entry.type === 'ORDER' ? 'bg-sky-50' : entry.type === 'PAYMENT' ? 'bg-violet-50' : entry.type === 'DEPOSIT' ? 'bg-teal-50' : 'bg-emerald-50'}`}>
+                      {entry.type === 'ORDER' ? <ClipboardList size={16} className="text-sky-600" /> : entry.type === 'PAYMENT' ? <Wallet size={16} className="text-violet-600" /> : entry.type === 'DEPOSIT' ? <Banknote size={16} className="text-teal-600" /> : <Package size={16} className="text-emerald-600" />}
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-start justify-between gap-2">
                         <p className="font-semibold text-slate-900 text-sm">{entry.title}</p>
-                        <span className={`font-mono text-sm font-bold shrink-0 ${entry.type === 'PAYMENT' ? 'text-violet-700' : 'text-slate-700'}`}>
+                        <span className={`font-mono text-sm font-bold shrink-0 ${entry.type === 'PAYMENT' ? 'text-violet-700' : entry.type === 'DEPOSIT' ? 'text-teal-700' : 'text-slate-700'}`}>
                           {entry.type === 'PAYMENT' ? `−${formatGHC(entry.amount)}` : formatGHC(entry.amount)}
                         </span>
                       </div>
@@ -398,6 +456,38 @@ export default function SupplierDetailPage() {
                 <button type="button" onClick={() => setIsPayOpen(false)} className="px-4 py-2 text-sm text-gray-600 bg-gray-50 hover:bg-gray-100 rounded-xl">Cancel</button>
                 <ActionButton type="submit" loading={paySubmitting} loadingText="Processing..." className="px-4 py-2 text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 rounded-xl">
                   Confirm Payment
+                </ActionButton>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Deposit Modal */}
+      {isDepositOpen && supplier && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl w-full max-w-sm shadow-xl border border-gray-100">
+            <div className="flex items-center justify-between p-5 border-b border-gray-100">
+              <h2 className="text-lg font-semibold">Deposit for future goods</h2>
+              <button onClick={() => setIsDepositOpen(false)} className="text-gray-400 hover:text-gray-600 p-1 rounded-lg hover:bg-gray-100"><X size={20} /></button>
+            </div>
+            <form onSubmit={handleDeposit} className="p-5 space-y-4">
+              <p className="text-sm text-slate-600">
+                Give money to <span className="font-semibold">{supplier.name}</span> now. They will hold it until you take goods.
+              </p>
+              <p className="text-xs text-emerald-700 font-medium">Currently held: {formatGHC(supplier.depositBalance ?? 0)}</p>
+              <div>
+                <label className="text-xs font-medium text-gray-600 uppercase tracking-wider">Deposit Amount (GH₵)</label>
+                <NumberInput min={0.01} step={0.01} required value={depositAmount} onChange={setDepositAmount} className="w-full mt-1 px-3 py-2.5 border border-slate-300 rounded-xl text-sm font-mono font-bold focus:ring-2 focus:ring-teal-500 outline-none" />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-gray-600 uppercase tracking-wider">Notes (Optional)</label>
+                <input type="text" value={depositNotes} onChange={e => setDepositNotes(e.target.value)} placeholder="e.g. Mobile money ref" className="w-full mt-1 px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-teal-500 outline-none" />
+              </div>
+              <div className="flex justify-end gap-3 pt-2">
+                <button type="button" onClick={() => setIsDepositOpen(false)} className="px-4 py-2 text-sm text-gray-600 bg-gray-50 hover:bg-gray-100 rounded-xl">Cancel</button>
+                <ActionButton type="submit" loading={depositSubmitting} loadingText="Saving..." className="px-4 py-2 text-sm font-bold text-white bg-teal-600 hover:bg-teal-700 disabled:opacity-60 rounded-xl">
+                  Record Deposit
                 </ActionButton>
               </div>
             </form>

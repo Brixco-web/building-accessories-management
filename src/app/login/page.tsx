@@ -83,7 +83,7 @@ export default function LoginPage() {
             </div>
           </div>
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black text-white leading-tight mb-4 tracking-tight drop-shadow-md">
-            Apex Building<br />Accessories
+            Attachris<br />Venturs
           </h1>
           <p className="text-slate-200 text-base sm:text-lg leading-relaxed max-w-md font-medium">
             Your trusted source for quality hardware, fittings &amp; construction supplies — serving contractors, builders &amp; homeowners across the region.
@@ -112,7 +112,7 @@ export default function LoginPage() {
                 <Boxes className="h-6 w-6 text-white" />
               </div>
               <span className="login-mobile-brand font-bold tracking-tight text-slate-900" style={{ fontSize: "1.375rem" }}>
-                Apex Building Accessories
+                Attachris Venturs
               </span>
             </div>
             <p className="login-mobile-tagline font-medium text-slate-600" style={{ fontSize: "0.875rem", lineHeight: "1.5" }}>

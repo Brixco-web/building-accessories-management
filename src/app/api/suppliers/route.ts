@@ -40,6 +40,7 @@ export async function GET(req: Request) {
         email: true,
         address: true,
         balanceOwed: true,
+        depositBalance: true,
         createdAt: true,
         updatedAt: true,
         orders: {
@@ -62,6 +63,7 @@ export async function GET(req: Request) {
       id: supplier.id,
       name: supplier.name,
       balanceOwed: supplier.balanceOwed ?? 0,
+      depositBalance: supplier.depositBalance ?? 0,
       amountOwed: toSupplierDebtRow(supplier, orders).amountOwed,
     }));
 

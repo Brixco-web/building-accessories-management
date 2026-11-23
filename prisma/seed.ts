@@ -12,7 +12,7 @@ const adapter = new PrismaPg(pool);
 const prisma = new PrismaClient({ adapter });
 
 async function main() {
-  console.log("Seeding Apex Building Accessories Shop...");
+  console.log("Seeding Attachris Venturs Shop...");
 
   // Default Owner Account
   const ownerHash = await bcrypt.hash("Admin123!", 12);

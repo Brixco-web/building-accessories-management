@@ -9,7 +9,7 @@ import ActionButton from '@/components/ActionButton';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys, staleTimes } from '@/lib/api/query-keys';
 import ReportModal from '@/components/ReportModal';
-import { DollarSign, TrendingUp, Package, ShoppingCart, Clock, Wallet, ChevronRight, Receipt, Plus, Trash2, FileText, Download } from 'lucide-react';
+import { DollarSign, TrendingUp, Package, ShoppingCart, Clock, Wallet, ChevronRight, Receipt, Plus, Trash2, FileText, Users, Banknote } from 'lucide-react';
 
 type SupplierDebt = {
   id: string;
@@ -28,6 +28,19 @@ type OtherExpense = {
   createdBy: { fullName: string } | null;
 };
 
+type CustomerDebt = {
+  id: string;
+  name: string;
+  phone: string | null;
+  balanceOwed: number;
+};
+
+type SupplierDeposit = {
+  id: string;
+  name: string;
+  depositBalance: number;
+};
+
 type FinancialData = {
   totalRevenue: number;
   totalCommission: number;
@@ -41,6 +54,10 @@ type FinancialData = {
   netCashFlow: number;
   totalOutstandingDebt: number;
   suppliersWithDebt: SupplierDebt[];
+  totalCustomerDebt: number;
+  customersWithDebt: CustomerDebt[];
+  totalSupplierDeposits: number;
+  suppliersWithDeposits: SupplierDeposit[];
 };
 
 const MONTHS = [
@@ -278,6 +295,84 @@ export default function FinancialPage() {
               <div className="px-5 py-3 bg-slate-50 border-t border-gray-100 text-right">
                 <Link href="/suppliers" className="text-xs font-semibold text-blue-600 hover:text-blue-800">
                   Manage suppliers →
+                </Link>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
+              <div className="px-5 py-4 border-b border-emerald-50 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 rounded-xl text-emerald-600 bg-emerald-50">
+                    <Banknote size={18} />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-bold uppercase tracking-wider text-slate-700">Deposits With Suppliers</h2>
+                    <p className="text-xs text-slate-500 mt-0.5">Money given for future goods — they still owe us this stock</p>
+                  </div>
+                </div>
+                <p className="text-2xl font-bold font-mono text-emerald-700 shrink-0">{formatGhc(data.totalSupplierDeposits ?? 0)}</p>
+              </div>
+              {(data.suppliersWithDeposits ?? []).length === 0 ? (
+                <div className="px-5 py-10 text-center text-slate-400 text-sm">No supplier deposits outstanding.</div>
+              ) : (
+                <div className="divide-y divide-gray-100">
+                  {(data.suppliersWithDeposits ?? []).map(s => (
+                    <Link
+                      key={s.id}
+                      href={`/suppliers/${s.id}`}
+                      className="flex items-center justify-between px-5 py-3.5 hover:bg-emerald-50/40 transition-colors group"
+                    >
+                      <p className="font-semibold text-slate-900 group-hover:text-emerald-700 transition-colors">{s.name}</p>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-bold font-mono text-emerald-700">{formatGhc(s.depositBalance)}</span>
+                        <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-emerald-400" />
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              )}
+              <div className="px-5 py-3 bg-slate-50 border-t border-gray-100 text-right">
+                <Link href="/suppliers" className="text-xs font-semibold text-blue-600 hover:text-blue-800">
+                  Manage suppliers →
+                </Link>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-rose-100 shadow-sm overflow-hidden">
+              <div className="px-5 py-4 border-b border-rose-50 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 rounded-xl text-rose-600 bg-rose-50">
+                    <Users size={18} />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-bold uppercase tracking-wider text-slate-700">Customers Owing Us</h2>
+                    <p className="text-xs text-slate-500 mt-0.5">Credit and half-payment balances still outstanding</p>
+                  </div>
+                </div>
+                <p className="text-2xl font-bold font-mono text-rose-700 shrink-0">{formatGhc(data.totalCustomerDebt ?? 0)}</p>
+              </div>
+              {(data.customersWithDebt ?? []).length === 0 ? (
+                <div className="px-5 py-10 text-center text-slate-400 text-sm">No customers currently owe money.</div>
+              ) : (
+                <div className="divide-y divide-gray-100">
+                  {(data.customersWithDebt ?? []).map(c => (
+                    <Link
+                      key={c.id}
+                      href={`/customers/${c.id}`}
+                      className="flex items-center justify-between px-5 py-3.5 hover:bg-rose-50/40 transition-colors group"
+                    >
+                      <p className="font-semibold text-slate-900 group-hover:text-rose-700 transition-colors">{c.name}</p>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-bold font-mono text-rose-700">{formatGhc(c.balanceOwed)}</span>
+                        <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-rose-400" />
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              )}
+              <div className="px-5 py-3 bg-slate-50 border-t border-gray-100 text-right">
+                <Link href="/customers" className="text-xs font-semibold text-blue-600 hover:text-blue-800">
+                  Manage customers →
                 </Link>
               </div>
             </div>

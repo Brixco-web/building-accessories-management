@@ -18,6 +18,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const {
       goodsCost,
       amountPaid,
+      depositApplied = 0,
       expenses = [],
       notes,
       context,
@@ -25,6 +26,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     } = body as {
       goodsCost: number;
       amountPaid: number;
+      depositApplied?: number;
       expenses?: ExpenseInput[];
       notes?: string;
       context: 'order' | 'stock_in';
@@ -32,7 +34,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     };
 
     const goods = Number(goodsCost) || 0;
-    const paid = Number(amountPaid) || 0;
+    const requestedCash = Number(amountPaid) || 0;
+    const requestedDeposit = Number(depositApplied) || 0;
     const expenseLines = (expenses as ExpenseInput[])
       .filter(e => e.label?.trim() && Number(e.amount) > 0)
       .map(e => ({ label: e.label.trim(), amount: Number(e.amount) }));
@@ -40,46 +43,56 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const expensesTotal = expenseLines.reduce((s, e) => s + e.amount, 0);
     const totalDue = goods + expensesTotal;
 
-    if (paid < 0) return NextResponse.json({ error: 'Invalid payment amount' }, { status: 400 });
-    if (paid > totalDue) {
-      return NextResponse.json({ error: 'Payment cannot exceed total due' }, { status: 400 });
+    if (requestedCash < 0 || requestedDeposit < 0) {
+      return NextResponse.json({ error: 'Invalid payment amount' }, { status: 400 });
     }
 
     const supplier = await prisma.supplier.findUnique({ where: { id } });
     if (!supplier) return NextResponse.json({ error: 'Supplier not found' }, { status: 404 });
 
+    const appliedDeposit = Math.max(
+      0,
+      Math.min(requestedDeposit, supplier.depositBalance ?? 0, totalDue)
+    );
+    const maxCash = Math.max(0, totalDue - appliedDeposit);
+    const paid = Math.max(0, Math.min(requestedCash, maxCash));
+    const unpaid = Math.max(0, totalDue - paid - appliedDeposit);
+
     // stock_in: goods cost adds to balance; order: goods already tracked as pending order debt
     const balanceChange =
-      (context === 'stock_in' ? goods : 0) + expensesTotal - paid;
+      (context === 'stock_in' ? goods : 0) + expensesTotal - paid - appliedDeposit;
 
     const updated = await prisma.$transaction(async (tx) => {
       const result = await tx.supplier.update({
         where: { id },
-        data: { balanceOwed: (supplier.balanceOwed ?? 0) + balanceChange },
+        data: {
+          balanceOwed: (supplier.balanceOwed ?? 0) + balanceChange,
+          depositBalance: Math.max(0, (supplier.depositBalance ?? 0) - appliedDeposit),
+        },
       });
 
-      if (paid > 0) {
-        const expenseDetail =
-          expenseLines.length > 0
-            ? ` (+ ${expenseLines.map(e => `${e.label}: GH₵ ${e.amount.toFixed(2)}`).join(', ')})`
-            : '';
-        const ref = referenceLabel ? ` — ${referenceLabel}` : '';
-        const noteSuffix = notes?.trim() ? ` — ${notes.trim()}` : '';
+      const expenseDetail =
+        expenseLines.length > 0
+          ? ` (+ ${expenseLines.map(e => `${e.label}: GH₵ ${e.amount.toFixed(2)}`).join(', ')})`
+          : '';
+      const ref = referenceLabel ? ` — ${referenceLabel}` : '';
+      const noteSuffix = notes?.trim() ? ` — ${notes.trim()}` : '';
+      const depositDetail =
+        appliedDeposit > 0 ? ` (deposit GH₵ ${appliedDeposit.toFixed(2)})` : '';
 
+      if (paid > 0 || appliedDeposit > 0) {
         await tx.activityLog.create({
           data: {
             action: 'SUPPLIER_PAYMENT',
-            details: `Payment of GH₵ ${paid.toFixed(2)} to ${supplier.name}${expenseDetail}${ref}${noteSuffix}`,
+            details: `Settle: cash GH₵ ${paid.toFixed(2)}${depositDetail} of GH₵ ${totalDue.toFixed(2)} to ${supplier.name}${expenseDetail}${ref}${noteSuffix}`,
             userId: (session.user as { id: string }).id,
           },
         });
-      }
-
-      if (balanceChange !== 0 && paid === 0 && totalDue > 0) {
+      } else if (balanceChange !== 0 && totalDue > 0) {
         await tx.activityLog.create({
           data: {
             action: 'SUPPLIER_EDITED',
-            details: `Recorded GH₵ ${totalDue.toFixed(2)} payable to ${supplier.name}${referenceLabel ? ` (${referenceLabel})` : ''}${notes?.trim() ? ` — ${notes.trim()}` : ''}`,
+            details: `Recorded GH₵ ${totalDue.toFixed(2)} payable to ${supplier.name}${referenceLabel ? ` (${referenceLabel})` : ''}${noteSuffix}`,
             userId: (session.user as { id: string }).id,
           },
         });
@@ -92,8 +105,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       supplier: updated,
       totalDue,
       amountPaid: paid,
+      depositApplied: appliedDeposit,
       balanceChange,
-      unpaid: totalDue - paid,
+      unpaid,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'An error occurred';
